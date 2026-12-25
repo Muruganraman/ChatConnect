@@ -1,0 +1,202 @@
+package com.chatconnect.websocket;
+
+import com.chatconnect.dto.ws.TypingPayload;
+import com.chatconnect.dto.ws.WsEventType;
+import com.chatconnect.dto.ws.WsInboundMessage;
+import com.chatconnect.dto.ws.WsOutboundEvent;
+import com.chatconnect.exception.ApiException;
+import com.chatconnect.repository.BlockedUserRepository;
+import com.chatconnect.service.ConversationService;
+import com.chatconnect.service.MessageService;
+import com.chatconnect.service.PresenceService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+
+import java.util.Map;
+
+@Component
+public class ChatWebSocketHandler extends TextWebSocketHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatWebSocketHandler.class);
+
+    private final WebSocketSessionRegistry sessionRegistry;
+    private final WebSocketEventPublisher eventPublisher;
+    private final PresenceService presenceService;
+    private final MessageService messageService;
+    private final ConversationService conversationService;
+    private final BlockedUserRepository blockedUserRepository;
+    private final ObjectMapper objectMapper;
+
+    public ChatWebSocketHandler(WebSocketSessionRegistry sessionRegistry,
+                                WebSocketEventPublisher eventPublisher,
+                                PresenceService presenceService,
+                                MessageService messageService,
+                                ConversationService conversationService,
+                                BlockedUserRepository blockedUserRepository,
+                                ObjectMapper objectMapper) {
+        this.sessionRegistry = sessionRegistry;
+        this.eventPublisher = eventPublisher;
+        this.presenceService = presenceService;
+        this.messageService = messageService;
+        this.conversationService = conversationService;
+        this.blockedUserRepository = blockedUserRepository;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+        Long userId = getAuthenticatedUserId(session);
+        if (userId == null) {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("Unauthenticated"));
+            return;
+        }
+
+        boolean becameOnline = sessionRegistry.register(userId, session);
+        eventPublisher.sendToSession(
+                session,
+                WsOutboundEvent.of(WsEventType.CONNECTED, Map.of("userId", userId))
+        );
+
+        // Flush any messages that arrived while the user was offline -> DELIVERED
+        messageService.markPendingDeliveredForUser(userId);
+
+        if (becameOnline) {
+            presenceService.handleUserOnline(userId);
+        }
+        log.debug("WebSocket connected for user id={}", userId);
+    }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        Long userId = getAuthenticatedUserId(session);
+        if (userId == null) {
+            eventPublisher.sendToSession(
+                    session,
+                    WsOutboundEvent.error("UNAUTHORIZED", "Authentication required.", null)
+            );
+            return;
+        }
+
+        WsInboundMessage inbound;
+        try {
+            inbound = objectMapper.readValue(message.getPayload(), WsInboundMessage.class);
+        } catch (Exception ex) {
+            eventPublisher.sendToSession(
+                    session,
+                    WsOutboundEvent.error("INVALID_FRAME", "Malformed JSON message frame.", null)
+            );
+            return;
+        }
+
+        if (inbound.type() == null) {
+            eventPublisher.sendToSession(
+                    session,
+                    WsOutboundEvent.error("INVALID_TYPE", "Message type is required.", inbound.clientMessageId())
+            );
+            return;
+        }
+
+        try {
+            switch (inbound.type()) {
+                case PING -> eventPublisher.sendToSession(
+                        session,
+                        WsOutboundEvent.of(WsEventType.PONG, Map.of("status", "ok"))
+                );
+                case SEND_MESSAGE -> handleSendMessage(userId, inbound);
+                case MARK_DELIVERED -> handleMarkDelivered(userId, inbound);
+                case MARK_READ -> handleMarkRead(userId, inbound);
+                case TYPING -> handleTyping(userId, inbound);
+            }
+        } catch (ApiException ex) {
+            eventPublisher.sendToSession(
+                    session,
+                    WsOutboundEvent.error(ex.getCode(), ex.getMessage(), inbound.clientMessageId())
+            );
+        } catch (Exception ex) {
+            log.warn("WebSocket frame processing error type={}", ex.getClass().getSimpleName());
+            eventPublisher.sendToSession(
+                    session,
+                    WsOutboundEvent.error("INTERNAL_ERROR", "Unable to process message.", inbound.clientMessageId())
+            );
+        }
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        Long userId = getAuthenticatedUserId(session);
+        if (userId == null) {
+            return;
+        }
+        boolean becameOffline = sessionRegistry.unregister(userId, session);
+        if (becameOffline) {
+            presenceService.handleUserOffline(userId);
+        }
+        log.debug("WebSocket disconnected for user id={}", userId);
+    }
+
+    @Override
+    public void handleTransportError(WebSocketSession session, Throwable exception) {
+        Long userId = getAuthenticatedUserId(session);
+        if (userId != null) {
+            boolean becameOffline = sessionRegistry.unregister(userId, session);
+            if (becameOffline) {
+                presenceService.handleUserOffline(userId);
+            }
+        }
+    }
+
+    private void handleSendMessage(Long userId, WsInboundMessage inbound) {
+        if (inbound.conversationId() == null) {
+            eventPublisher.sendToUser(
+                    userId,
+                    WsOutboundEvent.error("INVALID_CONVERSATION", "conversationId is required.", inbound.clientMessageId())
+            );
+            return;
+        }
+        // Authoritative participant + block validation occurs inside MessageService
+        messageService.sendMessage(inbound.conversationId(), userId, inbound.content(), inbound.clientMessageId());
+    }
+
+    private void handleMarkDelivered(Long userId, WsInboundMessage inbound) {
+        if (inbound.conversationId() == null) {
+            return;
+        }
+        messageService.markDelivered(inbound.conversationId(), userId, inbound.messageId());
+    }
+
+    private void handleMarkRead(Long userId, WsInboundMessage inbound) {
+        if (inbound.conversationId() == null) {
+            return;
+        }
+        messageService.markConversationRead(inbound.conversationId(), userId);
+    }
+
+    private void handleTyping(Long userId, WsInboundMessage inbound) {
+        if (inbound.conversationId() == null) {
+            return;
+        }
+        Long peerId = conversationService.assertParticipantAndGetPeerId(inbound.conversationId(), userId);
+        if (blockedUserRepository.isBlockedEitherWay(userId, peerId)) {
+            return;
+        }
+        boolean isTyping = Boolean.TRUE.equals(inbound.typing());
+        eventPublisher.sendToUser(
+                peerId,
+                WsOutboundEvent.of(
+                        WsEventType.TYPING,
+                        new TypingPayload(inbound.conversationId(), userId, isTyping)
+                )
+        );
+    }
+
+    private Long getAuthenticatedUserId(WebSocketSession session) {
+        Object attr = session.getAttributes().get(WebSocketSessionRegistry.ATTR_USER_ID);
+        return attr instanceof Long id ? id : null;
+    }
+}

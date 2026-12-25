@@ -1,0 +1,140 @@
+package com.chatconnect.app.data.model
+
+import com.google.gson.JsonElement
+import com.google.gson.annotations.SerializedName
+
+data class ApiEnvelope<T>(
+    val success: Boolean = false,
+    val code: String? = null,
+    val message: String? = null,
+    val data: T? = null,
+    val timestamp: String? = null
+)
+
+data class RegisterRequest(
+    val username: String,
+    val email: String,
+    val mobileNumber: String,
+    val password: String
+)
+
+data class LoginRequest(
+    val email: String,
+    val password: String
+)
+
+data class AuthResponse(
+    val accessToken: String,
+    val tokenType: String,
+    val expiresAt: String,
+    val user: UserDto
+)
+
+data class UserDto(
+    val id: Long,
+    val username: String,
+    val email: String? = null,
+    val mobileNumber: String,
+    val online: Boolean = false,
+    val lastSeen: String? = null,
+    val createdAt: String? = null,
+    val blockedByMe: Boolean? = null,
+    val blockedByOther: Boolean? = null
+)
+
+data class CreateConversationRequest(
+    val participantId: Long
+)
+
+data class ConversationDto(
+    val id: Long,
+    val peer: UserDto,
+    val lastMessage: MessageDto? = null,
+    val unreadCount: Long = 0,
+    val blockedByMe: Boolean = false,
+    val blockedByOther: Boolean = false,
+    val createdAt: String? = null
+)
+
+enum class MessageStatus {
+    @SerializedName("SENT")
+    SENT,
+    @SerializedName("DELIVERED")
+    DELIVERED,
+    @SerializedName("READ")
+    READ
+}
+
+data class MessageDto(
+    val id: Long,
+    val conversationId: Long,
+    val senderId: Long,
+    val senderUsername: String? = null,
+    val content: String,
+    val status: MessageStatus = MessageStatus.SENT,
+    val createdAt: String? = null,
+    val isPendingLocal: Boolean = false,
+    val clientMessageId: String? = null
+)
+
+data class MessagePageDto(
+    val messages: List<MessageDto> = emptyList(),
+    val page: Int = 0,
+    val size: Int = 40,
+    val totalElements: Long = 0,
+    val totalPages: Int = 0,
+    val hasNext: Boolean = false
+)
+
+data class SendMessageRequest(
+    val content: String,
+    val clientMessageId: String? = null
+)
+
+data class WsInboundFrame(
+    val type: String,
+    val conversationId: Long? = null,
+    val messageId: Long? = null,
+    val content: String? = null,
+    val clientMessageId: String? = null,
+    val typing: Boolean? = null
+)
+
+data class WsOutboundFrame(
+    val type: String,
+    val payload: JsonElement? = null,
+    val clientMessageId: String? = null,
+    val errorCode: String? = null,
+    val errorMessage: String? = null,
+    val timestamp: String? = null
+)
+
+data class ReceiptUpdateDto(
+    val conversationId: Long,
+    val messageIds: List<Long>,
+    val status: MessageStatus
+)
+
+data class MessageDeletedDto(
+    val conversationId: Long,
+    val messageId: Long
+)
+
+data class PresenceDto(
+    val userId: Long,
+    val online: Boolean,
+    val lastSeen: String? = null
+)
+
+data class TypingDto(
+    val conversationId: Long,
+    val userId: Long,
+    val typing: Boolean
+)
+
+data class BlockUpdateDto(
+    val conversationId: Long? = null,
+    val blockerId: Long,
+    val blockedUserId: Long,
+    val blocked: Boolean
+)

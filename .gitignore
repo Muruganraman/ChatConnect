@@ -1,0 +1,28 @@
+# Environment & Secrets
+.env
+*.env
+*.local
+*.jks
+*.keystore
+
+# Spring Boot / Maven
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+backend/.settings/
+backend/.classpath
+backend/.project
+backend/.factorypath
+
+# Android / Gradle
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/.idea/
+android-app/*.iml
+
+# IDE / OS
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
