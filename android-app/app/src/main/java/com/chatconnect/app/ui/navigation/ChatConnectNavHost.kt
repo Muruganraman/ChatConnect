@@ -74,6 +74,7 @@ fun ChatConnectNavHost(
             HomeScreen(
                 app = app,
                 currentUserId = session.userId ?: -1L,
+                currentUsername = session.username,
                 onOpenChat = { conversationId -> navController.navigate(Routes.chat(conversationId)) },
                 onOpenSearch = { navController.navigate(Routes.SEARCH_USERS) },
                 onOpenMyProfile = { navController.navigate(Routes.MY_PROFILE) },

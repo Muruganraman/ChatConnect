@@ -31,12 +31,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +58,7 @@ import com.chatconnect.app.ui.components.EmptyStateView
 import com.chatconnect.app.ui.components.ErrorBanner
 import com.chatconnect.app.ui.components.LoadingView
 import com.chatconnect.app.ui.components.UserAvatar
+import com.chatconnect.app.ui.screens.status.StatusTabContent
 import com.chatconnect.app.util.ResultState
 import com.chatconnect.app.util.TimeFormatter
 import kotlinx.coroutines.launch
@@ -64,6 +68,7 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
     app: ChatConnectApp,
     currentUserId: Long,
+    currentUsername: String = "",
     onOpenChat: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMyProfile: () -> Unit,
@@ -71,6 +76,7 @@ fun HomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val connectionState by app.webSocketClient.connectionState.collectAsState()
+    var selectedTab by remember { mutableIntStateOf(0) }
     var conversations by remember { mutableStateOf<List<ConversationDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -174,11 +180,13 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onOpenSearch,
-                icon = { Icon(Icons.Rounded.PersonSearch, contentDescription = null) },
-                text = { Text("New Chat") }
-            )
+            if (selectedTab == 0) {
+                ExtendedFloatingActionButton(
+                    onClick = onOpenSearch,
+                    icon = { Icon(Icons.Rounded.PersonSearch, contentDescription = null) },
+                    text = { Text("New Chat") }
+                )
+            }
         }
     ) { padding ->
         Column(
@@ -186,6 +194,19 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Chats", fontWeight = FontWeight.SemiBold) }
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Status", fontWeight = FontWeight.SemiBold) }
+                )
+            }
+
             if (connectionState == WsConnectionState.RECONNECTING) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -200,32 +221,40 @@ fun HomeScreen(
                 }
             }
 
-            if (errorMessage != null) {
-                Box(modifier = Modifier.padding(16.dp)) {
-                    ErrorBanner(message = errorMessage!!)
-                }
-            }
-
-            when {
-                isLoading -> LoadingView("Loading your private chats...")
-                conversations.isEmpty() -> EmptyStateView(
-                    icon = Icons.Rounded.ChatBubbleOutline,
-                    title = "No private chats yet",
-                    subtitle = "Find a user by username or mobile number to start a private one-to-one conversation.",
-                    actionLabel = "Search Users",
-                    onAction = onOpenSearch
+            if (selectedTab == 1) {
+                StatusTabContent(
+                    app = app,
+                    currentUserId = currentUserId,
+                    currentUsername = currentUsername
                 )
-                else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(conversations, key = { it.id }) { conversation ->
-                        ConversationRow(
-                            conversation = conversation,
-                            currentUserId = currentUserId,
-                            onClick = { onOpenChat(conversation.id) }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 76.dp, end = 16.dp),
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                        )
+            } else {
+                if (errorMessage != null) {
+                    Box(modifier = Modifier.padding(16.dp)) {
+                        ErrorBanner(message = errorMessage!!)
+                    }
+                }
+
+                when {
+                    isLoading -> LoadingView("Loading your private chats...")
+                    conversations.isEmpty() -> EmptyStateView(
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        title = "No private chats yet",
+                        subtitle = "Find a user by username or mobile number to start a private one-to-one conversation.",
+                        actionLabel = "Search Users",
+                        onAction = onOpenSearch
+                    )
+                    else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(conversations, key = { it.id }) { conversation ->
+                            ConversationRow(
+                                conversation = conversation,
+                                currentUserId = currentUserId,
+                                onClick = { onOpenChat(conversation.id) }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 76.dp, end = 16.dp),
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                            )
+                        }
                     }
                 }
             }

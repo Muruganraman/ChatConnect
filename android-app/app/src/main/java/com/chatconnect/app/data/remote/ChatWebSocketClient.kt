@@ -4,8 +4,10 @@ import com.chatconnect.app.data.local.SessionManager
 import com.chatconnect.app.data.model.BlockUpdateDto
 import com.chatconnect.app.data.model.MessageDeletedDto
 import com.chatconnect.app.data.model.MessageDto
+import com.chatconnect.app.data.model.MessageType
 import com.chatconnect.app.data.model.PresenceDto
 import com.chatconnect.app.data.model.ReceiptUpdateDto
+import com.chatconnect.app.data.model.StatusDto
 import com.chatconnect.app.data.model.TypingDto
 import com.chatconnect.app.data.model.WsInboundFrame
 import com.chatconnect.app.data.model.WsOutboundFrame
@@ -48,6 +50,7 @@ sealed interface WsEvent {
     data class Typing(val payload: TypingDto) : WsEvent
     data class Presence(val payload: PresenceDto) : WsEvent
     data class BlockUpdated(val payload: BlockUpdateDto) : WsEvent
+    data class StatusUpdated(val status: StatusDto) : WsEvent
     data class ServerError(val code: String, val message: String, val clientMessageId: String?) : WsEvent
 }
 
@@ -188,13 +191,23 @@ class ChatWebSocketClient(
         }
     }
 
-    fun sendChatMessage(conversationId: Long, content: String, clientMessageId: String): Boolean {
+    fun sendChatMessage(
+        conversationId: Long,
+        content: String,
+        clientMessageId: String,
+        messageType: MessageType = MessageType.TEXT,
+        mediaUrl: String? = null,
+        mediaPublicId: String? = null
+    ): Boolean {
         return sendFrame(
             WsInboundFrame(
                 type = "SEND_MESSAGE",
                 conversationId = conversationId,
                 content = content,
-                clientMessageId = clientMessageId
+                clientMessageId = clientMessageId,
+                messageType = messageType,
+                mediaUrl = mediaUrl,
+                mediaPublicId = mediaPublicId
             )
         )
     }
@@ -267,6 +280,10 @@ class ChatWebSocketClient(
                 "BLOCK_UPDATE" -> frame.payload?.let {
                     val payload = gson.fromJson(it, BlockUpdateDto::class.java)
                     _events.tryEmit(WsEvent.BlockUpdated(payload))
+                }
+                "STATUS_UPDATE" -> frame.payload?.let {
+                    val status = gson.fromJson(it, StatusDto::class.java)
+                    _events.tryEmit(WsEvent.StatusUpdated(status))
                 }
                 "ERROR" -> _events.tryEmit(
                     WsEvent.ServerError(

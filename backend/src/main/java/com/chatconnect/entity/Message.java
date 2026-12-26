@@ -44,6 +44,16 @@ public class Message {
     private String content;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "message_type", nullable = false, length = 16)
+    private MessageType messageType = MessageType.TEXT;
+
+    @Column(name = "media_url", length = 1024)
+    private String mediaUrl;
+
+    @Column(name = "media_public_id", length = 255)
+    private String mediaPublicId;
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private MessageStatus status = MessageStatus.SENT;
 
@@ -54,9 +64,17 @@ public class Message {
     }
 
     public Message(Conversation conversation, User sender, String content) {
+        this(conversation, sender, content, MessageType.TEXT, null, null);
+    }
+
+    public Message(Conversation conversation, User sender, String content,
+                   MessageType messageType, String mediaUrl, String mediaPublicId) {
         this.conversation = conversation;
         this.sender = sender;
         this.content = content;
+        this.messageType = messageType == null ? MessageType.TEXT : messageType;
+        this.mediaUrl = mediaUrl;
+        this.mediaPublicId = mediaPublicId;
         this.status = MessageStatus.SENT;
     }
 
@@ -67,6 +85,9 @@ public class Message {
         }
         if (this.status == null) {
             this.status = MessageStatus.SENT;
+        }
+        if (this.messageType == null) {
+            this.messageType = MessageType.TEXT;
         }
     }
 
@@ -100,6 +121,30 @@ public class Message {
 
     public void setContent(String content) {
         this.content = content;
+    }
+
+    public MessageType getMessageType() {
+        return messageType;
+    }
+
+    public void setMessageType(MessageType messageType) {
+        this.messageType = messageType;
+    }
+
+    public String getMediaUrl() {
+        return mediaUrl;
+    }
+
+    public void setMediaUrl(String mediaUrl) {
+        this.mediaUrl = mediaUrl;
+    }
+
+    public String getMediaPublicId() {
+        return mediaPublicId;
+    }
+
+    public void setMediaPublicId(String mediaPublicId) {
+        this.mediaPublicId = mediaPublicId;
     }
 
     public MessageStatus getStatus() {

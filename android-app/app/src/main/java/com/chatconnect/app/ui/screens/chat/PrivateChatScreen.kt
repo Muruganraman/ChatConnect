@@ -1,5 +1,9 @@
 package com.chatconnect.app.ui.screens.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
@@ -33,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,9 +68,12 @@ import com.chatconnect.app.ChatConnectApp
 import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.MessageDto
 import com.chatconnect.app.data.model.MessageStatus
+import com.chatconnect.app.data.model.MessageType
 import com.chatconnect.app.data.remote.WsConnectionState
 import com.chatconnect.app.data.remote.WsEvent
 import com.chatconnect.app.ui.components.EmptyStateView
+import com.chatconnect.app.ui.components.FullscreenImageDialog
+import com.chatconnect.app.ui.components.FullscreenVideoDialog
 import com.chatconnect.app.ui.components.LoadingView
 import com.chatconnect.app.ui.components.MessageBubble
 import com.chatconnect.app.ui.components.UserAvatar
@@ -95,13 +105,81 @@ fun PrivateChatScreen(
     var nextPage by remember { mutableStateOf(1) }
     var isLoadingOlder by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
     var sentTypingActive by remember { mutableStateOf(false) }
     var lastLoadTimeMs by remember { mutableStateOf(0L) }
     var peerIsTyping by remember { mutableStateOf(false) }
+    var isUploadingMedia by remember { mutableStateOf(false) }
+    var viewerImageUrl by remember { mutableStateOf<String?>(null) }
+    var viewerVideoUrl by remember { mutableStateOf<String?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var messageToDelete by remember { mutableStateOf<MessageDto?>(null) }
     var showBlockDialog by remember { mutableStateOf(false) }
+
+    val mediaPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (conversation?.blockedByMe == true || conversation?.blockedByOther == true) {
+            scope.launch { snackbarHostState.showSnackbar("Messaging is disabled while a block is active.") }
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            isUploadingMedia = true
+            when (val upload = app.chatRepository.uploadMedia(context, uri)) {
+                is ResultState.Success -> {
+                    val info = upload.data
+                    val caption = inputText.trim().ifEmpty {
+                        if (info.mediaType == MessageType.IMAGE) "Photo" else "Video"
+                    }
+                    inputText = ""
+                    val clientId = UUID.randomUUID().toString()
+                    val optimistic = MessageDto(
+                        id = -System.nanoTime(),
+                        conversationId = conversationId,
+                        senderId = currentUserId,
+                        content = caption,
+                        messageType = info.mediaType,
+                        mediaUrl = info.url,
+                        status = MessageStatus.SENT,
+                        createdAt = Instant.now().toString(),
+                        isPendingLocal = true,
+                        clientMessageId = clientId
+                    )
+                    messages = listOf(optimistic) + messages
+                    val sentWs = app.webSocketClient.sendChatMessage(
+                        conversationId = conversationId,
+                        content = caption,
+                        clientMessageId = clientId,
+                        messageType = info.mediaType,
+                        mediaUrl = info.url,
+                        mediaPublicId = info.publicId
+                    )
+                    if (!sentWs) {
+                        when (val res = app.chatRepository.sendMessageRest(
+                            conversationId, caption, clientId, info.mediaType, info.url, info.publicId
+                        )) {
+                            is ResultState.Success -> {
+                                val serverMsg = res.data
+                                messages = messages.map {
+                                    if (it.clientMessageId == clientId) serverMsg else it
+                                }.distinctBy { if (it.isPendingLocal) it.clientMessageId else it.id }
+                            }
+                            is ResultState.Error -> {
+                                messages = messages.filterNot { it.clientMessageId == clientId }
+                                snackbarHostState.showSnackbar(res.message)
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                is ResultState.Error -> snackbarHostState.showSnackbar(upload.message)
+                else -> Unit
+            }
+            isUploadingMedia = false
+        }
+    }
 
     fun markRead() {
         val sentViaWs = app.webSocketClient.sendMarkRead(conversationId)
@@ -445,7 +523,9 @@ fun PrivateChatScreen(
                             MessageBubble(
                                 message = msg,
                                 isMine = msg.senderId == currentUserId,
-                                onLongPressOwn = { messageToDelete = it }
+                                onLongPressOwn = { messageToDelete = it },
+                                onOpenImage = { viewerImageUrl = it },
+                                onOpenVideo = { viewerVideoUrl = it }
                             )
                         }
                         if (hasMore) {
@@ -502,42 +582,61 @@ fun PrivateChatScreen(
                     tonalElevation = 3.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = { if (it.length <= 4000) inputText = it },
-                            placeholder = { Text("Message...") },
-                            shape = RoundedCornerShape(24.dp),
-                            maxLines = 4,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (isUploadingMedia) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Row(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                .clickable(enabled = inputText.isNotBlank()) { sendMessage() },
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.Bottom
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Send message",
-                                tint = if (inputText.isNotBlank()) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
+                            IconButton(
+                                onClick = {
+                                    mediaPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                    )
+                                },
+                                enabled = !isUploadingMedia
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                                    contentDescription = "Share photo or video",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            OutlinedTextField(
+                                value = inputText,
+                                onValueChange = { if (it.length <= 4000) inputText = it },
+                                placeholder = { Text("Message...") },
+                                shape = RoundedCornerShape(24.dp),
+                                maxLines = 4,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                                ),
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    .clickable(enabled = inputText.isNotBlank()) { sendMessage() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Send message",
+                                    tint = if (inputText.isNotBlank()) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -618,5 +717,12 @@ fun PrivateChatScreen(
                 TextButton(onClick = { showBlockDialog = false }) { Text("Cancel") }
             }
         )
+    }
+
+    viewerImageUrl?.let { url ->
+        FullscreenImageDialog(imageUrl = url, onDismiss = { viewerImageUrl = null })
+    }
+    viewerVideoUrl?.let { url ->
+        FullscreenVideoDialog(videoUrl = url, onDismiss = { viewerVideoUrl = null })
     }
 }

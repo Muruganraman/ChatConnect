@@ -47,7 +47,10 @@ public class MessageController {
                 conversationId,
                 currentUserId,
                 request.content(),
-                request.clientMessageId()
+                request.clientMessageId(),
+                request.messageType(),
+                request.mediaUrl(),
+                request.mediaPublicId()
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Message sent.", response));

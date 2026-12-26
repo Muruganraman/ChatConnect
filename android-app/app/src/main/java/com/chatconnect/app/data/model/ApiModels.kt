@@ -56,6 +56,15 @@ data class ConversationDto(
     val createdAt: String? = null
 )
 
+enum class MessageType {
+    @SerializedName("TEXT")
+    TEXT,
+    @SerializedName("IMAGE")
+    IMAGE,
+    @SerializedName("VIDEO")
+    VIDEO
+}
+
 enum class MessageStatus {
     @SerializedName("SENT")
     SENT,
@@ -71,6 +80,8 @@ data class MessageDto(
     val senderId: Long,
     val senderUsername: String? = null,
     val content: String,
+    val messageType: MessageType = MessageType.TEXT,
+    val mediaUrl: String? = null,
     val status: MessageStatus = MessageStatus.SENT,
     val createdAt: String? = null,
     val isPendingLocal: Boolean = false,
@@ -87,8 +98,40 @@ data class MessagePageDto(
 )
 
 data class SendMessageRequest(
-    val content: String,
-    val clientMessageId: String? = null
+    val content: String? = null,
+    val clientMessageId: String? = null,
+    val messageType: MessageType = MessageType.TEXT,
+    val mediaUrl: String? = null,
+    val mediaPublicId: String? = null
+)
+
+data class MediaUploadDto(
+    val url: String,
+    val publicId: String,
+    val mediaType: MessageType,
+    val bytes: Long = 0L
+)
+
+data class CreateStatusRequest(
+    val statusType: MessageType = MessageType.TEXT,
+    val caption: String? = null,
+    val mediaUrl: String? = null,
+    val mediaPublicId: String? = null,
+    val backgroundColor: String = "#1D4ED8"
+)
+
+data class StatusDto(
+    val id: Long,
+    val userId: Long,
+    val username: String,
+    val statusType: MessageType = MessageType.TEXT,
+    val caption: String? = null,
+    val mediaUrl: String? = null,
+    val backgroundColor: String? = "#1D4ED8",
+    val viewedByMe: Boolean = false,
+    val viewCount: Long = 0L,
+    val createdAt: String? = null,
+    val expiresAt: String? = null
 )
 
 data class WsInboundFrame(
@@ -97,7 +140,10 @@ data class WsInboundFrame(
     val messageId: Long? = null,
     val content: String? = null,
     val clientMessageId: String? = null,
-    val typing: Boolean? = null
+    val typing: Boolean? = null,
+    val messageType: MessageType? = null,
+    val mediaUrl: String? = null,
+    val mediaPublicId: String? = null
 )
 
 data class WsOutboundFrame(

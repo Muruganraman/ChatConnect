@@ -165,7 +165,15 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         // Authoritative participant + block validation occurs inside MessageService
-        messageService.sendMessage(inbound.conversationId(), userId, inbound.content(), inbound.clientMessageId());
+        messageService.sendMessage(
+                inbound.conversationId(),
+                userId,
+                inbound.content(),
+                inbound.clientMessageId(),
+                inbound.messageType(),
+                inbound.mediaUrl(),
+                inbound.mediaPublicId()
+        );
     }
 
     private void handleMarkDelivered(Long userId, WsInboundMessage inbound) {

@@ -2,6 +2,7 @@ package com.chatconnect.dto.message;
 
 import com.chatconnect.entity.Message;
 import com.chatconnect.entity.MessageStatus;
+import com.chatconnect.entity.MessageType;
 
 import java.time.Instant;
 
@@ -11,6 +12,8 @@ public record MessageResponse(
         Long senderId,
         String senderUsername,
         String content,
+        MessageType messageType,
+        String mediaUrl,
         MessageStatus status,
         Instant createdAt
 ) {
@@ -21,6 +24,8 @@ public record MessageResponse(
                 message.getSender().getId(),
                 message.getSender().getUsername(),
                 message.getContent(),
+                message.getMessageType() == null ? MessageType.TEXT : message.getMessageType(),
+                message.getMediaUrl(),
                 message.getStatus(),
                 message.getCreatedAt()
         );

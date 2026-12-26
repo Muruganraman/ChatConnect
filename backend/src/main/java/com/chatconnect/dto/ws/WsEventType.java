@@ -9,6 +9,7 @@ public enum WsEventType {
     TYPING,
     PRESENCE,
     BLOCK_UPDATE,
+    STATUS_UPDATE,
     PONG,
     ERROR
 }

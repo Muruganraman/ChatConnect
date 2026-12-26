@@ -63,10 +63,14 @@ CREATE TABLE IF NOT EXISTS messages (
     conversation_id BIGINT          NOT NULL,
     sender_id       BIGINT          NOT NULL,
     content         TEXT            NOT NULL,
+    message_type    VARCHAR(16)     NOT NULL DEFAULT 'TEXT',
+    media_url       VARCHAR(1024)   NULL DEFAULT NULL,
+    media_public_id VARCHAR(255)    NULL DEFAULT NULL,
     status          VARCHAR(16)     NOT NULL DEFAULT 'SENT',
     created_at      TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     CONSTRAINT pk_messages PRIMARY KEY (id),
     CONSTRAINT chk_messages_status CHECK (status IN ('SENT', 'DELIVERED', 'READ')),
+    CONSTRAINT chk_messages_type CHECK (message_type IN ('TEXT', 'IMAGE', 'VIDEO')),
     CONSTRAINT fk_messages_conversation FOREIGN KEY (conversation_id)
         REFERENCES conversations (id) ON DELETE CASCADE,
     CONSTRAINT fk_messages_sender FOREIGN KEY (sender_id)
@@ -93,3 +97,35 @@ CREATE TABLE IF NOT EXISTS blocked_users (
 
 CREATE INDEX idx_blocked_blocker ON blocked_users (blocker_id);
 CREATE INDEX idx_blocked_target ON blocked_users (blocked_user_id);
+
+-- 6. Private 24-Hour Statuses (visible only to non-blocked 1-to-1 peers)
+CREATE TABLE IF NOT EXISTS statuses (
+    id               BIGINT         NOT NULL AUTO_INCREMENT,
+    user_id          BIGINT         NOT NULL,
+    status_type      VARCHAR(16)    NOT NULL DEFAULT 'TEXT',
+    caption          VARCHAR(500)   NULL DEFAULT NULL,
+    media_url        VARCHAR(1024)  NULL DEFAULT NULL,
+    media_public_id  VARCHAR(255)   NULL DEFAULT NULL,
+    background_color VARCHAR(16)    NULL DEFAULT '#1D4ED8',
+    created_at       TIMESTAMP(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    expires_at       TIMESTAMP(3)   NOT NULL,
+    CONSTRAINT pk_statuses PRIMARY KEY (id),
+    CONSTRAINT fk_statuses_user FOREIGN KEY (user_id)
+        REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_statuses_user_expires ON statuses (user_id, expires_at DESC);
+
+-- 7. Status Views
+CREATE TABLE IF NOT EXISTS status_views (
+    id        BIGINT       NOT NULL AUTO_INCREMENT,
+    status_id BIGINT       NOT NULL,
+    viewer_id BIGINT       NOT NULL,
+    viewed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_status_views PRIMARY KEY (id),
+    CONSTRAINT uk_status_viewer UNIQUE (status_id, viewer_id),
+    CONSTRAINT fk_status_views_status FOREIGN KEY (status_id)
+        REFERENCES statuses (id) ON DELETE CASCADE,
+    CONSTRAINT fk_status_views_viewer FOREIGN KEY (viewer_id)
+        REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

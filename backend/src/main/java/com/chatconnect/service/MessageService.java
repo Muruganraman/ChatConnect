@@ -9,6 +9,7 @@ import com.chatconnect.dto.ws.WsOutboundEvent;
 import com.chatconnect.entity.Conversation;
 import com.chatconnect.entity.Message;
 import com.chatconnect.entity.MessageStatus;
+import com.chatconnect.entity.MessageType;
 import com.chatconnect.entity.User;
 import com.chatconnect.exception.BadRequestException;
 import com.chatconnect.exception.ForbiddenException;
@@ -72,13 +73,40 @@ public class MessageService {
         );
     }
 
+    @Transactional
+    public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent, String clientMessageId) {
+        return sendMessage(conversationId, senderId, rawContent, clientMessageId, MessageType.TEXT, null, null);
+    }
+
     /**
-     * Persists a message after enforcing participant membership and block checks,
+     * Persists a text, photo, or video message after enforcing participant membership and block checks,
      * then dispatches strictly to the two participants' active WebSocket sessions.
      */
     @Transactional
-    public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent, String clientMessageId) {
-        String content = validateAndNormalizeContent(rawContent);
+    public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent,
+                                       String clientMessageId, MessageType rawType,
+                                       String rawMediaUrl, String rawMediaPublicId) {
+        MessageType type = rawType == null ? MessageType.TEXT : rawType;
+        String mediaUrl = rawMediaUrl == null ? null : rawMediaUrl.trim();
+        String mediaPublicId = rawMediaPublicId == null ? null : rawMediaPublicId.trim();
+        String content;
+        if (type == MessageType.TEXT) {
+            content = validateAndNormalizeContent(rawContent);
+            mediaUrl = null;
+            mediaPublicId = null;
+        } else {
+            if (mediaUrl == null || !mediaUrl.startsWith("https://")) {
+                throw new BadRequestException("INVALID_MEDIA_URL", "A valid HTTPS media URL is required.");
+            }
+            String trimmedCaption = rawContent == null ? "" : rawContent.trim();
+            if (trimmedCaption.length() > MAX_MESSAGE_LENGTH) {
+                throw new BadRequestException("MESSAGE_TOO_LONG", "Caption exceeds 4000 characters.");
+            }
+            content = trimmedCaption.isEmpty()
+                    ? (type == MessageType.IMAGE ? "Photo" : "Video")
+                    : trimmedCaption;
+        }
+
         // Single JOIN FETCH retrieves conversation + both participants (cuts cross-region DB round-trips).
         var participants = conversationService.assertParticipantsAndGetAll(conversationId, senderId);
         Conversation conversation = participants.get(0).getConversation();
@@ -98,7 +126,7 @@ public class MessageService {
             throw new ForbiddenException("USER_BLOCKED", "Messages cannot be sent because a block is active.");
         }
 
-        Message message = new Message(conversation, sender, content);
+        Message message = new Message(conversation, sender, content, type, mediaUrl, mediaPublicId);
         message = messageRepository.save(message);
 
         MessageResponse initialResponse = MessageResponse.from(message);

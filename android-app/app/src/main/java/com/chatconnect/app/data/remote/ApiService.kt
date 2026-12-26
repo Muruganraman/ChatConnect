@@ -4,17 +4,23 @@ import com.chatconnect.app.data.model.ApiEnvelope
 import com.chatconnect.app.data.model.AuthResponse
 import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.CreateConversationRequest
+import com.chatconnect.app.data.model.CreateStatusRequest
 import com.chatconnect.app.data.model.LoginRequest
+import com.chatconnect.app.data.model.MediaUploadDto
 import com.chatconnect.app.data.model.MessageDto
 import com.chatconnect.app.data.model.MessagePageDto
 import com.chatconnect.app.data.model.RegisterRequest
 import com.chatconnect.app.data.model.SendMessageRequest
+import com.chatconnect.app.data.model.StatusDto
 import com.chatconnect.app.data.model.UserDto
+import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -83,4 +89,22 @@ interface ApiService {
 
     @DELETE("api/users/{id}/block")
     suspend fun unblockUser(@Path("id") userId: Long): Response<ApiEnvelope<Unit>>
+
+    // Media upload (Photos & Videos -> Cloudinary)
+    @Multipart
+    @POST("api/media/upload")
+    suspend fun uploadMedia(@Part file: MultipartBody.Part): Response<ApiEnvelope<MediaUploadDto>>
+
+    // Private 24-Hour Statuses
+    @POST("api/statuses")
+    suspend fun createStatus(@Body request: CreateStatusRequest): Response<ApiEnvelope<StatusDto>>
+
+    @GET("api/statuses")
+    suspend fun getStatuses(): Response<ApiEnvelope<List<StatusDto>>>
+
+    @POST("api/statuses/{id}/view")
+    suspend fun markStatusViewed(@Path("id") statusId: Long): Response<ApiEnvelope<Unit>>
+
+    @DELETE("api/statuses/{id}")
+    suspend fun deleteStatus(@Path("id") statusId: Long): Response<ApiEnvelope<Unit>>
 }
