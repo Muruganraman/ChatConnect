@@ -81,7 +81,7 @@ fun SplashScreen(
         )
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "ChatConnect",
+            text = "Chellam",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,

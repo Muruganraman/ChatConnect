@@ -1,5 +1,6 @@
 package com.chatconnect.app.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -26,16 +26,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.chatconnect.app.ui.theme.IndigoPrimary
+import com.chatconnect.app.R
 import com.chatconnect.app.ui.theme.OnlineGreen
-import com.chatconnect.app.ui.theme.TealSecondary
 import kotlin.math.abs
 
 private val avatarPalette = listOf(
@@ -97,22 +97,19 @@ fun UserAvatar(
 
 @Composable
 fun BrandEmblem(size: Dp = 72.dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.28f))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(IndigoPrimary, TealSecondary)
-                )
-            ),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(size * 0.24f),
+        color = Color.White,
+        shadowElevation = 4.dp
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Lock,
-            contentDescription = "ChatConnect private messaging emblem",
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.48f)
+        Image(
+            painter = painterResource(id = R.drawable.chellam_logo),
+            contentDescription = "Chellam logo",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(size * 0.08f)
         )
     }
 }

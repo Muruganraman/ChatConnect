@@ -146,7 +146,7 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("ChatConnect", fontWeight = FontWeight.Bold)
+                        Text("Chellam", fontWeight = FontWeight.Bold)
                         val statusText = when (connectionState) {
                             WsConnectionState.CONNECTED -> "Connected • Private 1-to-1"
                             WsConnectionState.CONNECTING -> "Connecting..."
