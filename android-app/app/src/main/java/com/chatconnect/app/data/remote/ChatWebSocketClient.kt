@@ -170,7 +170,7 @@ class ChatWebSocketClient(
         _connectionState.value = WsConnectionState.RECONNECTING
         reconnectJob = scope.launch {
             val attempt = reconnectAttempt.getAndIncrement()
-            val delayMs = (1000L shl attempt.coerceAtMost(5)).coerceAtMost(30_000L)
+            val delayMs = (1000L shl attempt.coerceAtMost(3)).coerceAtMost(8_000L)
             delay(delayMs)
             if (shouldStayConnected.get()) {
                 openSocket(isReconnect = true)
@@ -239,7 +239,7 @@ class ChatWebSocketClient(
         runCatching {
             val frame = gson.fromJson(raw, WsOutboundFrame::class.java) ?: return
             when (frame.type) {
-                "CONNECTED" -> _events.tryEmit(WsEvent.Connected)
+                "CONNECTED" -> Unit // Already emitted on OkHttp onOpen; avoid duplicate reloads.
                 "NEW_MESSAGE" -> frame.payload?.let {
                     val msg = gson.fromJson(it, MessageDto::class.java)
                     _events.tryEmit(WsEvent.NewMessage(msg))

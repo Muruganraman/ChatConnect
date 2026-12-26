@@ -79,15 +79,24 @@ public class MessageService {
     @Transactional
     public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent, String clientMessageId) {
         String content = validateAndNormalizeContent(rawContent);
-        Conversation conversation = conversationService.assertParticipantAndGetConversation(conversationId, senderId);
-        Long peerId = conversationService.assertParticipantAndGetPeerId(conversationId, senderId);
+        // Single JOIN FETCH retrieves conversation + both participants (cuts cross-region DB round-trips).
+        var participants = conversationService.assertParticipantsAndGetAll(conversationId, senderId);
+        Conversation conversation = participants.get(0).getConversation();
+        User sender = participants.stream()
+                .map(com.chatconnect.entity.ConversationParticipant::getUser)
+                .filter(u -> u.getId().equals(senderId))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Sender not found."));
+        Long peerId = participants.stream()
+                .map(com.chatconnect.entity.ConversationParticipant::getUser)
+                .map(User::getId)
+                .filter(id -> !id.equals(senderId))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Private conversation is missing its second participant."));
 
         if (blockedUserRepository.isBlockedEitherWay(senderId, peerId)) {
             throw new ForbiddenException("USER_BLOCKED", "Messages cannot be sent because a block is active.");
         }
-
-        User sender = userRepository.findById(senderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Sender not found."));
 
         Message message = new Message(conversation, sender, content);
         message = messageRepository.save(message);

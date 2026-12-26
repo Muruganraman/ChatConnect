@@ -128,6 +128,26 @@ public class ConversationService {
     }
 
     @Transactional(readOnly = true)
+    public List<ConversationParticipant> assertParticipantsAndGetAll(Long conversationId, Long userId) {
+        if (conversationId == null || conversationId <= 0) {
+            throw new BadRequestException("INVALID_CONVERSATION", "Invalid conversation ID.");
+        }
+        List<ConversationParticipant> participants =
+                participantRepository.findByConversationIdWithUsers(conversationId);
+        if (participants.isEmpty()) {
+            throw new ResourceNotFoundException("Conversation not found.");
+        }
+        boolean isMember = participants.stream().anyMatch(cp -> cp.getUser().getId().equals(userId));
+        if (!isMember) {
+            throw new ForbiddenException("NOT_PARTICIPANT", "You are not authorized to access this conversation.");
+        }
+        if (participants.size() != 2) {
+            throw new IllegalStateException("Conversation invariant violated: expected exactly 2 participants.");
+        }
+        return participants;
+    }
+
+    @Transactional(readOnly = true)
     public Long assertParticipantAndGetPeerId(Long conversationId, Long userId) {
         assertParticipantAndGetConversation(conversationId, userId);
         return participantRepository.findOtherParticipantId(conversationId, userId)

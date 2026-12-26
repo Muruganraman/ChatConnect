@@ -50,8 +50,14 @@ class MessageServiceTest {
     void rejectsSendingWhenBlocked() {
         Conversation conv = new Conversation("1:2");
         conv.setId(10L);
-        when(conversationService.assertParticipantAndGetConversation(10L, 1L)).thenReturn(conv);
-        when(conversationService.assertParticipantAndGetPeerId(10L, 1L)).thenReturn(2L);
+        User u1 = new User("alice", "alice@example.com", "+15551111111", "hash");
+        u1.setId(1L);
+        User u2 = new User("bob", "bob@example.com", "+15552222222", "hash");
+        u2.setId(2L);
+        when(conversationService.assertParticipantsAndGetAll(10L, 1L)).thenReturn(java.util.List.of(
+                new com.chatconnect.entity.ConversationParticipant(conv, u1, (byte) 1),
+                new com.chatconnect.entity.ConversationParticipant(conv, u2, (byte) 2)
+        ));
         when(blockedUserRepository.isBlockedEitherWay(1L, 2L)).thenReturn(true);
 
         assertThrows(ForbiddenException.class, () -> messageService.sendMessage(10L, 1L, "Hello", null));

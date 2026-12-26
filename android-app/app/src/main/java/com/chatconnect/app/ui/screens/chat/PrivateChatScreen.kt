@@ -96,6 +96,8 @@ fun PrivateChatScreen(
     var isLoadingOlder by remember { mutableStateOf(false) }
 
     var inputText by remember { mutableStateOf("") }
+    var sentTypingActive by remember { mutableStateOf(false) }
+    var lastLoadTimeMs by remember { mutableStateOf(0L) }
     var peerIsTyping by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var messageToDelete by remember { mutableStateOf<MessageDto?>(null) }
@@ -108,9 +110,10 @@ fun PrivateChatScreen(
         }
     }
 
-    fun loadInitial() {
+    fun loadInitial(showSpinner: Boolean = messages.isEmpty()) {
+        lastLoadTimeMs = System.currentTimeMillis()
         scope.launch {
-            isLoading = true
+            if (showSpinner) isLoading = true
             when (val convResult = app.chatRepository.getConversation(conversationId)) {
                 is ResultState.Success -> conversation = convResult.data
                 is ResultState.Error -> snackbarHostState.showSnackbar(convResult.message)
@@ -170,25 +173,35 @@ fun PrivateChatScreen(
         )
         messages = listOf(optimistic) + messages
         inputText = ""
-        app.webSocketClient.sendTyping(conversationId, false)
+        if (sentTypingActive) {
+            sentTypingActive = false
+            app.webSocketClient.sendTyping(conversationId, false)
+        }
 
         val sentOverWs = app.webSocketClient.sendChatMessage(conversationId, content, clientId)
-        if (!sentOverWs) {
-            // Fallback to REST so messages still deliver when WebSocket is temporarily reconnecting.
-            scope.launch {
-                when (val result = app.chatRepository.sendMessageRest(conversationId, content, clientId)) {
-                    is ResultState.Success -> {
-                        val serverMsg = result.data
-                        messages = messages.map {
-                            if (it.clientMessageId == clientId) serverMsg else it
-                        }.distinctBy { if (it.isPendingLocal) it.clientMessageId else it.id }
-                    }
-                    is ResultState.Error -> {
+        scope.launch {
+            if (sentOverWs) {
+                // Guard against half-open/stale WebSocket: fallback to REST if ACK doesn't arrive within 3.5s.
+                delay(3500)
+                val stillPending = messages.any { it.isPendingLocal && it.clientMessageId == clientId }
+                if (!stillPending) return@launch
+                app.webSocketClient.reconnectNow()
+            }
+            when (val result = app.chatRepository.sendMessageRest(conversationId, content, clientId)) {
+                is ResultState.Success -> {
+                    val serverMsg = result.data
+                    messages = messages.map {
+                        if (it.clientMessageId == clientId) serverMsg else it
+                    }.distinctBy { if (it.isPendingLocal) it.clientMessageId else it.id }
+                }
+                is ResultState.Error -> {
+                    val stillPending = messages.any { it.isPendingLocal && it.clientMessageId == clientId }
+                    if (stillPending) {
                         messages = messages.filterNot { it.clientMessageId == clientId }
                         snackbarHostState.showSnackbar(result.message)
                     }
-                    else -> Unit
                 }
+                else -> Unit
             }
         }
     }
@@ -198,11 +211,20 @@ fun PrivateChatScreen(
         loadInitial()
     }
 
-    // Typing indicator debounce
+    // Typing indicator: send true ONCE when typing begins, false after 2.5s idle (never spam per keystroke).
     LaunchedEffect(inputText) {
         if (inputText.isNotBlank()) {
-            app.webSocketClient.sendTyping(conversationId, true)
-            delay(2000)
+            if (!sentTypingActive) {
+                sentTypingActive = true
+                app.webSocketClient.sendTyping(conversationId, true)
+            }
+            delay(2500)
+            if (sentTypingActive) {
+                sentTypingActive = false
+                app.webSocketClient.sendTyping(conversationId, false)
+            }
+        } else if (sentTypingActive) {
+            sentTypingActive = false
             app.webSocketClient.sendTyping(conversationId, false)
         }
     }
@@ -212,7 +234,11 @@ fun PrivateChatScreen(
         app.webSocketClient.events.collect { event ->
             when (event) {
                 is WsEvent.Connected -> {
-                    loadInitial()
+                    val now = System.currentTimeMillis()
+                    if (now - lastLoadTimeMs > 3000L) {
+                        lastLoadTimeMs = now
+                        loadInitial(showSpinner = false)
+                    }
                 }
                 is WsEvent.NewMessage -> {
                     val incoming = event.message

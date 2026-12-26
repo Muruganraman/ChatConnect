@@ -19,11 +19,13 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ChatWebSocketHandler.class);
+    private static final long TYPING_THROTTLE_MS = 1_500L;
 
     private final WebSocketSessionRegistry sessionRegistry;
     private final WebSocketEventPublisher eventPublisher;
@@ -32,6 +34,9 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final ConversationService conversationService;
     private final BlockedUserRepository blockedUserRepository;
     private final ObjectMapper objectMapper;
+    // Immutable 1-to-1 peer cache (key: "conversationId:userId" -> peerId) avoids repeated DB hits on TYPING frames.
+    private final ConcurrentHashMap<String, Long> peerCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> lastTypingSentMs = new ConcurrentHashMap<>();
 
     public ChatWebSocketHandler(WebSocketSessionRegistry sessionRegistry,
                                 WebSocketEventPublisher eventPublisher,
@@ -181,11 +186,29 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (inbound.conversationId() == null) {
             return;
         }
-        Long peerId = conversationService.assertParticipantAndGetPeerId(inbound.conversationId(), userId);
-        if (blockedUserRepository.isBlockedEitherWay(userId, peerId)) {
+        String cacheKey = inbound.conversationId() + ":" + userId;
+        boolean isTyping = Boolean.TRUE.equals(inbound.typing());
+        long now = System.currentTimeMillis();
+        if (isTyping) {
+            Long last = lastTypingSentMs.get(cacheKey);
+            if (last != null && (now - last) < TYPING_THROTTLE_MS) {
+                return;
+            }
+            lastTypingSentMs.put(cacheKey, now);
+        } else {
+            lastTypingSentMs.remove(cacheKey);
+        }
+
+        // Verify membership once, then cache immutable 1-to-1 peerId so typing never stalls SEND_MESSAGE.
+        Long peerId = peerCache.get(cacheKey);
+        if (peerId == null) {
+            peerId = conversationService.assertParticipantAndGetPeerId(inbound.conversationId(), userId);
+            peerCache.put(cacheKey, peerId);
+        }
+        // Only check block status when starting to type (throttled to <= once per 1.5s, never per keystroke).
+        if (isTyping && blockedUserRepository.isBlockedEitherWay(userId, peerId)) {
             return;
         }
-        boolean isTyping = Boolean.TRUE.equals(inbound.typing());
         eventPublisher.sendToUser(
                 peerId,
                 WsOutboundEvent.of(
