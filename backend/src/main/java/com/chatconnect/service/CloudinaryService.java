@@ -48,6 +48,7 @@ public class CloudinaryService {
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(15))
             .build();
 
@@ -108,13 +109,16 @@ public class CloudinaryService {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint))
                     .timeout(Duration.ofSeconds(60))
+                    .header("User-Agent", "ChellamBackend/1.1.1")
+                    .header("Accept", "application/json")
                     .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
                     .build();
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                String safeReason = extractErrorReason(response.body());
+                String cldHeader = response.headers().firstValue("X-Cld-Error").orElse("");
+                String safeReason = !cldHeader.isBlank() ? cldHeader : extractErrorReason(response.body());
                 log.warn("Cloudinary upload failed with status={} reason={}", response.statusCode(), safeReason);
                 throw new ApiException(
                         HttpStatus.BAD_GATEWAY,
