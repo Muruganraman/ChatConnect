@@ -434,18 +434,21 @@ private fun StatusViewerDialog(
                     )
                 }
                 MessageType.VIDEO -> {
-                    AndroidView(
-                        factory = { ctx ->
-                            VideoView(ctx).apply {
-                                val controller = MediaController(ctx)
-                                controller.setAnchorView(this)
-                                setMediaController(controller)
-                                setVideoURI(Uri.parse(status.mediaUrl))
-                                setOnPreparedListener { it.start() }
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    val videoUrl = status.mediaUrl
+                    if (!videoUrl.isNullOrBlank()) {
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    val controller = MediaController(ctx)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setVideoURI(Uri.parse(videoUrl))
+                                    setOnPreparedListener { it.start() }
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
 

@@ -391,6 +391,7 @@ fun PrivateChatScreen(
                     }
                     snackbarHostState.showSnackbar(event.message)
                 }
+                is WsEvent.StatusUpdated -> Unit
             }
         }
     }

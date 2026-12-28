@@ -99,9 +99,10 @@ fun MessageBubble(
             tonalElevation = if (isMine) 0.dp else 1.dp
         ) {
             Column(modifier = Modifier.padding(horizontal = if (isMedia) 6.dp else 13.dp, vertical = if (isMedia) 6.dp else 8.dp)) {
-                if (message.messageType == MessageType.IMAGE && !message.mediaUrl.isNullOrBlank()) {
+                val mediaUrl = message.mediaUrl
+                if (message.messageType == MessageType.IMAGE && !mediaUrl.isNullOrBlank()) {
                     SubcomposeAsyncImage(
-                        model = message.mediaUrl,
+                        model = mediaUrl,
                         contentDescription = "Photo message",
                         contentScale = ContentScale.Crop,
                         loading = {
@@ -123,7 +124,7 @@ fun MessageBubble(
                             .fillMaxWidth()
                             .height(210.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onOpenImage?.invoke(message.mediaUrl) }
+                            .clickable { onOpenImage?.invoke(mediaUrl) }
                     )
                     if (message.content.isNotBlank() && message.content != "Photo") {
                         Text(
@@ -133,14 +134,14 @@ fun MessageBubble(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
-                } else if (message.messageType == MessageType.VIDEO && !message.mediaUrl.isNullOrBlank()) {
+                } else if (message.messageType == MessageType.VIDEO && !mediaUrl.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(160.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF0F172A))
-                            .clickable { onOpenVideo?.invoke(message.mediaUrl) },
+                            .clickable { onOpenVideo?.invoke(mediaUrl) },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
