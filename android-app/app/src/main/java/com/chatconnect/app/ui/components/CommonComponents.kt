@@ -100,16 +100,14 @@ fun BrandEmblem(size: Dp = 72.dp, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.size(size),
         shape = RoundedCornerShape(size * 0.24f),
-        color = Color.White,
-        shadowElevation = 4.dp
+        color = Color(0xFF0B0F19),
+        shadowElevation = 6.dp
     ) {
         Image(
             painter = painterResource(id = R.drawable.chellam_logo),
             contentDescription = "Chellam logo",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(size * 0.08f)
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

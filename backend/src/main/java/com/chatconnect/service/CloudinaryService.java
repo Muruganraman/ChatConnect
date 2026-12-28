@@ -114,11 +114,12 @@ public class CloudinaryService {
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                log.warn("Cloudinary upload failed with status={}", response.statusCode());
+                String safeReason = extractErrorReason(response.body());
+                log.warn("Cloudinary upload failed with status={} reason={}", response.statusCode(), safeReason);
                 throw new ApiException(
                         HttpStatus.BAD_GATEWAY,
                         "UPLOAD_FAILED",
-                        "Could not upload media. Please try again."
+                        "Upload failed (" + response.statusCode() + "): " + safeReason
                 );
             }
 
@@ -158,6 +159,22 @@ public class CloudinaryService {
         out.write(header.getBytes(StandardCharsets.UTF_8));
         out.write(data);
         out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String extractErrorReason(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return "Unknown Cloudinary error.";
+        }
+        try {
+            JsonNode err = objectMapper.readTree(responseBody).path("error").path("message");
+            if (!err.isMissingNode() && !err.asText().isBlank()) {
+                String msg = err.asText();
+                return msg.length() > 140 ? msg.substring(0, 140) : msg;
+            }
+        } catch (Exception ignored) {
+            // Fall through to generic message
+        }
+        return "Check CLOUDINARY credentials on server.";
     }
 
     private String sanitizeFilename(String raw, String fallback) {
