@@ -17,8 +17,8 @@ android {
         applicationId = "com.chatconnect.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.1.1"
+        versionCode = 6
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DEFAULT_BASE_URL", "\"$defaultBaseUrl\"")
@@ -97,6 +97,9 @@ dependencies {
 
     // Image loading (photos & status previews)
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // Peer-to-peer WebRTC 1-to-1 audio & video calling
+    implementation("io.getstream:stream-webrtc-android:1.3.10")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

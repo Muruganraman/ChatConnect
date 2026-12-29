@@ -2,6 +2,7 @@ package com.chatconnect.app.data.remote
 
 import com.chatconnect.app.data.local.SessionManager
 import com.chatconnect.app.data.model.BlockUpdateDto
+import com.chatconnect.app.data.model.CallSignalDto
 import com.chatconnect.app.data.model.MessageDeletedDto
 import com.chatconnect.app.data.model.MessageDto
 import com.chatconnect.app.data.model.MessageType
@@ -51,6 +52,7 @@ sealed interface WsEvent {
     data class Presence(val payload: PresenceDto) : WsEvent
     data class BlockUpdated(val payload: BlockUpdateDto) : WsEvent
     data class StatusUpdated(val status: StatusDto) : WsEvent
+    data class CallSignal(val eventType: String, val signal: CallSignalDto) : WsEvent
     data class ServerError(val code: String, val message: String, val clientMessageId: String?) : WsEvent
 }
 
@@ -241,6 +243,32 @@ class ChatWebSocketClient(
         )
     }
 
+    fun sendCallSignal(
+        type: String,
+        conversationId: Long,
+        callId: String,
+        callType: String? = null,
+        callerName: String? = null,
+        sdp: String? = null,
+        candidate: String? = null,
+        sdpMid: String? = null,
+        sdpMLineIndex: Int? = null
+    ): Boolean {
+        return sendFrame(
+            WsInboundFrame(
+                type = type,
+                conversationId = conversationId,
+                callId = callId,
+                callType = callType,
+                callerName = callerName,
+                sdp = sdp,
+                candidate = candidate,
+                sdpMid = sdpMid,
+                sdpMLineIndex = sdpMLineIndex
+            )
+        )
+    }
+
     private fun sendFrame(frame: WsInboundFrame): Boolean {
         val socket = webSocket ?: return false
         return runCatching {
@@ -284,6 +312,10 @@ class ChatWebSocketClient(
                 "STATUS_UPDATE" -> frame.payload?.let {
                     val status = gson.fromJson(it, StatusDto::class.java)
                     _events.tryEmit(WsEvent.StatusUpdated(status))
+                }
+                "CALL_OFFER", "CALL_ANSWER", "CALL_ICE", "CALL_RINGING", "CALL_REJECT", "CALL_END" -> frame.payload?.let {
+                    val signal = gson.fromJson(it, CallSignalDto::class.java)
+                    _events.tryEmit(WsEvent.CallSignal(frame.type, signal))
                 }
                 "ERROR" -> _events.tryEmit(
                     WsEvent.ServerError(

@@ -1,5 +1,6 @@
 package com.chatconnect.websocket;
 
+import com.chatconnect.dto.ws.CallSignalPayload;
 import com.chatconnect.dto.ws.TypingPayload;
 import com.chatconnect.dto.ws.WsEventType;
 import com.chatconnect.dto.ws.WsInboundMessage;
@@ -117,6 +118,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case MARK_DELIVERED -> handleMarkDelivered(userId, inbound);
                 case MARK_READ -> handleMarkRead(userId, inbound);
                 case TYPING -> handleTyping(userId, inbound);
+                case CALL_OFFER -> handleCallSignal(userId, inbound, WsEventType.CALL_OFFER, true);
+                case CALL_ANSWER -> handleCallSignal(userId, inbound, WsEventType.CALL_ANSWER, false);
+                case CALL_ICE -> handleCallSignal(userId, inbound, WsEventType.CALL_ICE, false);
+                case CALL_RINGING -> handleCallSignal(userId, inbound, WsEventType.CALL_RINGING, false);
+                case CALL_REJECT -> handleCallSignal(userId, inbound, WsEventType.CALL_REJECT, false);
+                case CALL_END -> handleCallSignal(userId, inbound, WsEventType.CALL_END, false);
             }
         } catch (ApiException ex) {
             eventPublisher.sendToSession(
@@ -224,6 +231,51 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                         new TypingPayload(inbound.conversationId(), userId, isTyping)
                 )
         );
+    }
+
+    /**
+     * Relays WebRTC 1-to-1 audio/video call signaling strictly between the two verified participants.
+     * No media passes through the backend — peer-to-peer WebRTC uses free STUN discovery.
+     */
+    private void handleCallSignal(Long userId, WsInboundMessage inbound, WsEventType eventType, boolean checkBlock) {
+        if (inbound.conversationId() == null) {
+            eventPublisher.sendToUser(
+                    userId,
+                    WsOutboundEvent.error("INVALID_CONVERSATION", "conversationId is required for calls.", null)
+            );
+            return;
+        }
+        String cacheKey = inbound.conversationId() + ":" + userId;
+        Long peerId = peerCache.get(cacheKey);
+        if (peerId == null) {
+            peerId = conversationService.assertParticipantAndGetPeerId(inbound.conversationId(), userId);
+            peerCache.put(cacheKey, peerId);
+        }
+        if (checkBlock && blockedUserRepository.isBlockedEitherWay(userId, peerId)) {
+            eventPublisher.sendToUser(
+                    userId,
+                    WsOutboundEvent.error("USER_BLOCKED", "Cannot call a blocked user.", null)
+            );
+            return;
+        }
+        CallSignalPayload payload = new CallSignalPayload(
+                inbound.conversationId(),
+                userId,
+                inbound.callerName(),
+                inbound.callId(),
+                inbound.callType(),
+                inbound.sdp(),
+                inbound.candidate(),
+                inbound.sdpMid(),
+                inbound.sdpMLineIndex()
+        );
+        boolean delivered = eventPublisher.sendToUser(peerId, WsOutboundEvent.of(eventType, payload));
+        if (checkBlock && !delivered) {
+            eventPublisher.sendToUser(
+                    userId,
+                    WsOutboundEvent.error("PEER_OFFLINE", "User is currently offline.", null)
+            );
+        }
     }
 
     private Long getAuthenticatedUserId(WebSocketSession session) {

@@ -143,7 +143,37 @@ data class WsInboundFrame(
     val typing: Boolean? = null,
     val messageType: MessageType? = null,
     val mediaUrl: String? = null,
-    val mediaPublicId: String? = null
+    val mediaPublicId: String? = null,
+    val callId: String? = null,
+    val callType: String? = null,
+    val sdp: String? = null,
+    val candidate: String? = null,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int? = null,
+    val callerName: String? = null
+)
+
+data class CallSignalDto(
+    val conversationId: Long,
+    val fromUserId: Long,
+    val callerName: String? = null,
+    val callId: String? = null,
+    val callType: String? = "AUDIO", // "AUDIO" or "VIDEO"
+    val sdp: String? = null,
+    val candidate: String? = null,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int? = null
+)
+
+data class CallLogEntry(
+    val id: String,
+    val conversationId: Long,
+    val peerId: Long,
+    val peerName: String,
+    val callType: String, // "AUDIO" or "VIDEO"
+    val direction: String, // "OUTGOING", "INCOMING", "MISSED"
+    val durationSeconds: Long = 0L,
+    val timestampIso: String
 )
 
 data class WsOutboundFrame(

@@ -60,6 +60,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
+                        // Media files use unguessable 40-char UUID IDs so Android Coil/VideoView can load directly
+                        .requestMatchers(HttpMethod.GET, "/api/media/files/**").permitAll()
                         // WebSocket upgrade is strictly authenticated by JwtHandshakeInterceptor (returns HTTP 401 on failure)
                         .requestMatchers("/ws/chat").permitAll()
                         .anyRequest().authenticated()

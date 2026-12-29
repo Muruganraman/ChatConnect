@@ -1,9 +1,12 @@
 package com.chatconnect.app.ui.screens.chat
 
 import android.net.Uri
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,9 +32,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,6 +95,7 @@ fun PrivateChatScreen(
     app: ChatConnectApp,
     conversationId: Long,
     currentUserId: Long,
+    currentUsername: String = "",
     onNavigateBack: () -> Unit,
     onOpenPeerProfile: (Long) -> Unit
 ) {
@@ -116,6 +122,61 @@ fun PrivateChatScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var messageToDelete by remember { mutableStateOf<MessageDto?>(null) }
     var showBlockDialog by remember { mutableStateOf(false) }
+    var pendingCallType by remember { mutableStateOf<String?>(null) }
+
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val callType = pendingCallType
+        pendingCallType = null
+        val peerInfo = conversation?.peer ?: return@rememberLauncherForActivityResult
+        if (callType == null) return@rememberLauncherForActivityResult
+        val micGranted = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val camGranted = callType != "VIDEO" || grants[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (micGranted && camGranted) {
+            app.callManager.startCall(
+                conversationId = conversationId,
+                peerId = peerInfo.id,
+                peerName = peerInfo.username,
+                myName = currentUsername.ifBlank { "Me" },
+                callType = callType
+            )
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Microphone${if (callType == "VIDEO") " and Camera" else ""} permission is required to call.")
+            }
+        }
+    }
+
+    fun requestStartCall(callType: String) {
+        val peerInfo = conversation?.peer ?: return
+        if (conversation?.blockedByMe == true || conversation?.blockedByOther == true) {
+            scope.launch { snackbarHostState.showSnackbar("Calling is disabled while a block is active.") }
+            return
+        }
+        val required = if (callType == "VIDEO") {
+            arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        } else {
+            arrayOf(Manifest.permission.RECORD_AUDIO)
+        }
+        val missing = required.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            app.callManager.startCall(
+                conversationId = conversationId,
+                peerId = peerInfo.id,
+                peerName = peerInfo.username,
+                myName = currentUsername.ifBlank { "Me" },
+                callType = callType
+            )
+        } else {
+            pendingCallType = callType
+            callPermissionLauncher.launch(missing.toTypedArray())
+        }
+    }
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -156,7 +217,13 @@ fun PrivateChatScreen(
                         mediaUrl = info.url,
                         mediaPublicId = info.publicId
                     )
-                    if (!sentWs) {
+                    scope.launch {
+                        if (sentWs) {
+                            delay(3500)
+                            val stillPending = messages.any { it.isPendingLocal && it.clientMessageId == clientId }
+                            if (!stillPending) return@launch
+                            app.webSocketClient.reconnectNow()
+                        }
                         when (val res = app.chatRepository.sendMessageRest(
                             conversationId, caption, clientId, info.mediaType, info.url, info.publicId
                         )) {
@@ -165,10 +232,14 @@ fun PrivateChatScreen(
                                 messages = messages.map {
                                     if (it.clientMessageId == clientId) serverMsg else it
                                 }.distinctBy { if (it.isPendingLocal) it.clientMessageId else it.id }
+                                app.localCacheManager.saveMessages(conversationId, messages)
                             }
                             is ResultState.Error -> {
-                                messages = messages.filterNot { it.clientMessageId == clientId }
-                                snackbarHostState.showSnackbar(res.message)
+                                val stillPending = messages.any { it.isPendingLocal && it.clientMessageId == clientId }
+                                if (stillPending) {
+                                    messages = messages.filterNot { it.clientMessageId == clientId }
+                                    snackbarHostState.showSnackbar(res.message)
+                                }
                             }
                             else -> Unit
                         }
@@ -202,9 +273,10 @@ fun PrivateChatScreen(
                     messages = msgResult.data.messages
                     hasMore = msgResult.data.hasNext
                     nextPage = 1
+                    app.localCacheManager.saveMessages(conversationId, messages)
                     markRead()
                 }
-                is ResultState.Error -> snackbarHostState.showSnackbar(msgResult.message)
+                is ResultState.Error -> if (messages.isEmpty()) snackbarHostState.showSnackbar(msgResult.message)
                 else -> Unit
             }
             isLoading = false
@@ -271,6 +343,7 @@ fun PrivateChatScreen(
                     messages = messages.map {
                         if (it.clientMessageId == clientId) serverMsg else it
                     }.distinctBy { if (it.isPendingLocal) it.clientMessageId else it.id }
+                    app.localCacheManager.saveMessages(conversationId, messages)
                 }
                 is ResultState.Error -> {
                     val stillPending = messages.any { it.isPendingLocal && it.clientMessageId == clientId }
@@ -285,8 +358,13 @@ fun PrivateChatScreen(
     }
 
     LaunchedEffect(conversationId) {
+        val cached = app.localCacheManager.loadMessages(conversationId)
+        if (cached.isNotEmpty() && messages.isEmpty()) {
+            messages = cached
+            isLoading = false
+        }
         app.webSocketClient.connect()
-        loadInitial()
+        loadInitial(showSpinner = messages.isEmpty())
     }
 
     // Typing indicator: send true ONCE when typing begins, false after 2.5s idle (never spam per keystroke).
@@ -323,6 +401,7 @@ fun PrivateChatScreen(
                     if (incoming.conversationId == conversationId) {
                         if (messages.none { it.id == incoming.id }) {
                             messages = listOf(incoming) + messages
+                            app.localCacheManager.saveMessages(conversationId, messages)
                         }
                         if (incoming.senderId != currentUserId) {
                             peerIsTyping = false
@@ -346,11 +425,13 @@ fun PrivateChatScreen(
                         } else {
                             messages
                         }
+                        app.localCacheManager.saveMessages(conversationId, messages)
                     }
                 }
                 is WsEvent.MessageDeleted -> {
                     if (event.payload.conversationId == conversationId) {
                         messages = messages.filterNot { it.id == event.payload.messageId }
+                        app.localCacheManager.saveMessages(conversationId, messages)
                     }
                 }
                 is WsEvent.ReceiptUpdated -> {
@@ -359,6 +440,7 @@ fun PrivateChatScreen(
                         messages = messages.map { msg ->
                             if (msg.id in idSet) msg.copy(status = event.payload.status) else msg
                         }
+                        app.localCacheManager.saveMessages(conversationId, messages)
                     }
                 }
                 is WsEvent.Typing -> {
@@ -392,6 +474,7 @@ fun PrivateChatScreen(
                     snackbarHostState.showSnackbar(event.message)
                 }
                 is WsEvent.StatusUpdated -> Unit
+                is WsEvent.CallSignal -> Unit
             }
         }
     }
@@ -451,6 +534,22 @@ fun PrivateChatScreen(
                 },
                 actions = {
                     if (peer != null) {
+                        if (!isBlocked) {
+                            IconButton(onClick = { requestStartCall("AUDIO") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Call,
+                                    contentDescription = "Voice call",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(onClick = { requestStartCall("VIDEO") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Videocam,
+                                    contentDescription = "Video call",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                         Box {
                             IconButton(onClick = { menuExpanded = true }) {
                                 Icon(Icons.Rounded.MoreVert, contentDescription = "Chat options")
@@ -659,6 +758,7 @@ fun PrivateChatScreen(
                             when (val result = app.chatRepository.deleteMessage(target.id)) {
                                 is ResultState.Success -> {
                                     messages = messages.filterNot { it.id == target.id }
+                                    app.localCacheManager.saveMessages(conversationId, messages)
                                 }
                                 is ResultState.Error -> snackbarHostState.showSnackbar(result.message)
                                 else -> Unit

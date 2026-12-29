@@ -10,6 +10,12 @@ public enum WsEventType {
     PRESENCE,
     BLOCK_UPDATE,
     STATUS_UPDATE,
+    CALL_OFFER,
+    CALL_ANSWER,
+    CALL_ICE,
+    CALL_RINGING,
+    CALL_REJECT,
+    CALL_END,
     PONG,
     ERROR
 }

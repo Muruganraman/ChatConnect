@@ -18,9 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,10 +32,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -58,6 +62,7 @@ import com.chatconnect.app.ui.components.EmptyStateView
 import com.chatconnect.app.ui.components.ErrorBanner
 import com.chatconnect.app.ui.components.LoadingView
 import com.chatconnect.app.ui.components.UserAvatar
+import com.chatconnect.app.ui.screens.call.CallsTabContent
 import com.chatconnect.app.ui.screens.status.StatusTabContent
 import com.chatconnect.app.util.ResultState
 import com.chatconnect.app.util.TimeFormatter
@@ -72,7 +77,8 @@ fun HomeScreen(
     onOpenChat: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMyProfile: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onStartCall: (conversationId: Long, peerId: Long, peerName: String, callType: String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val connectionState by app.webSocketClient.connectionState.collectAsState()
@@ -87,10 +93,11 @@ fun HomeScreen(
             when (val result = app.chatRepository.getConversations()) {
                 is ResultState.Success -> {
                     conversations = result.data
+                    app.localCacheManager.saveConversations(result.data)
                     isLoading = false
                 }
                 is ResultState.Error -> {
-                    errorMessage = result.message
+                    if (conversations.isEmpty()) errorMessage = result.message
                     isLoading = false
                 }
                 else -> Unit
@@ -99,6 +106,11 @@ fun HomeScreen(
     }
 
     LaunchedEffect(Unit) {
+        val cached = app.localCacheManager.loadConversations()
+        if (cached.isNotEmpty()) {
+            conversations = cached
+            isLoading = false
+        }
         app.webSocketClient.connect()
         loadConversations()
     }
@@ -117,6 +129,7 @@ fun HomeScreen(
                             unreadCount = if (msg.senderId != currentUserId) existing.unreadCount + 1 else existing.unreadCount
                         )
                         conversations = listOf(updated) + conversations.filterNot { it.id == msg.conversationId }
+                        app.localCacheManager.saveConversations(conversations)
                     } else {
                         loadConversations()
                     }
@@ -127,6 +140,7 @@ fun HomeScreen(
                     if (existing != null) {
                         val updated = existing.copy(lastMessage = msg)
                         conversations = listOf(updated) + conversations.filterNot { it.id == msg.conversationId }
+                        app.localCacheManager.saveConversations(conversations)
                     } else {
                         loadConversations()
                     }
@@ -183,8 +197,55 @@ fun HomeScreen(
             if (selectedTab == 0) {
                 ExtendedFloatingActionButton(
                     onClick = onOpenSearch,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.PersonSearch, contentDescription = null) },
-                    text = { Text("New Chat") }
+                    text = { Text("New Chat", fontWeight = FontWeight.SemiBold) }
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp
+            ) {
+                val itemColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = {
+                        Icon(
+                            if (selectedTab == 0) Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline,
+                            contentDescription = "Chats"
+                        )
+                    },
+                    label = { Text("Chats") },
+                    colors = itemColors
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Rounded.RadioButtonChecked, contentDescription = "Status") },
+                    label = { Text("Status") },
+                    colors = itemColors
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Rounded.Call, contentDescription = "Calls") },
+                    label = { Text("Calls") },
+                    colors = itemColors
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onOpenSettings,
+                    icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
+                    label = { Text("Settings") },
+                    colors = itemColors
                 )
             }
         }
@@ -194,19 +255,6 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Chats", fontWeight = FontWeight.SemiBold) }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Status", fontWeight = FontWeight.SemiBold) }
-                )
-            }
-
             if (connectionState == WsConnectionState.RECONNECTING) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -221,39 +269,45 @@ fun HomeScreen(
                 }
             }
 
-            if (selectedTab == 1) {
-                StatusTabContent(
+            when (selectedTab) {
+                1 -> StatusTabContent(
                     app = app,
                     currentUserId = currentUserId,
                     currentUsername = currentUsername
                 )
-            } else {
-                if (errorMessage != null) {
-                    Box(modifier = Modifier.padding(16.dp)) {
-                        ErrorBanner(message = errorMessage!!)
+                2 -> CallsTabContent(
+                    app = app,
+                    myUsername = currentUsername,
+                    onStartCall = onStartCall
+                )
+                else -> {
+                    if (errorMessage != null) {
+                        Box(modifier = Modifier.padding(16.dp)) {
+                            ErrorBanner(message = errorMessage!!)
+                        }
                     }
-                }
 
-                when {
-                    isLoading -> LoadingView("Loading your private chats...")
-                    conversations.isEmpty() -> EmptyStateView(
-                        icon = Icons.Rounded.ChatBubbleOutline,
-                        title = "No private chats yet",
-                        subtitle = "Find a user by username or mobile number to start a private one-to-one conversation.",
-                        actionLabel = "Search Users",
-                        onAction = onOpenSearch
-                    )
-                    else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(conversations, key = { it.id }) { conversation ->
-                            ConversationRow(
-                                conversation = conversation,
-                                currentUserId = currentUserId,
-                                onClick = { onOpenChat(conversation.id) }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 76.dp, end = 16.dp),
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                            )
+                    when {
+                        isLoading -> LoadingView("Loading your private chats...")
+                        conversations.isEmpty() -> EmptyStateView(
+                            icon = Icons.Rounded.ChatBubbleOutline,
+                            title = "No private chats yet",
+                            subtitle = "Find a user by username or mobile number to start a private one-to-one conversation.",
+                            actionLabel = "Search Users",
+                            onAction = onOpenSearch
+                        )
+                        else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            items(conversations, key = { it.id }) { conversation ->
+                                ConversationRow(
+                                    conversation = conversation,
+                                    currentUserId = currentUserId,
+                                    onClick = { onOpenChat(conversation.id) }
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 76.dp, end = 16.dp),
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                )
+                            }
                         }
                     }
                 }

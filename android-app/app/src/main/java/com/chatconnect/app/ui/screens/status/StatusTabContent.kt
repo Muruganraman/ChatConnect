@@ -78,11 +78,11 @@ import com.chatconnect.app.util.TimeFormatter
 import kotlinx.coroutines.launch
 
 private val statusBgOptions = listOf(
+    "#059669", // Royal Emerald
+    "#0B0F19", // Obsidian
     "#E11D48", // Love Red
     "#1D4ED8", // Royal Indigo
-    "#0D9488", // Teal
-    "#7C3AED", // Violet
-    "#0F172A"  // Midnight
+    "#7C3AED"  // Violet
 )
 
 @Composable
@@ -106,8 +106,11 @@ fun StatusTabContent(
         scope.launch {
             errorMessage = null
             when (val res = app.chatRepository.getStatuses()) {
-                is ResultState.Success -> statuses = res.data
-                is ResultState.Error -> errorMessage = res.message
+                is ResultState.Success -> {
+                    statuses = res.data
+                    app.localCacheManager.saveStatuses(res.data)
+                }
+                is ResultState.Error -> if (statuses.isEmpty()) errorMessage = res.message
                 else -> Unit
             }
             isLoading = false
@@ -132,7 +135,10 @@ fun StatusTabContent(
                             mediaPublicId = info.publicId
                         )
                     )) {
-                        is ResultState.Success -> statuses = listOf(created.data) + statuses
+                        is ResultState.Success -> {
+                            statuses = listOf(created.data) + statuses
+                            app.localCacheManager.saveStatuses(statuses)
+                        }
                         is ResultState.Error -> errorMessage = created.message
                         else -> Unit
                     }
@@ -145,6 +151,11 @@ fun StatusTabContent(
     }
 
     LaunchedEffect(Unit) {
+        val cached = app.localCacheManager.loadStatuses()
+        if (cached.isNotEmpty()) {
+            statuses = cached
+            isLoading = false
+        }
         loadStatuses()
     }
 
@@ -352,7 +363,10 @@ fun StatusTabContent(
                                     backgroundColor = selectedColor
                                 )
                             )) {
-                                is ResultState.Success -> statuses = listOf(res.data) + statuses
+                                is ResultState.Success -> {
+                                    statuses = listOf(res.data) + statuses
+                                    app.localCacheManager.saveStatuses(statuses)
+                                }
                                 is ResultState.Error -> errorMessage = res.message
                                 else -> Unit
                             }
@@ -376,6 +390,7 @@ fun StatusTabContent(
                     when (val res = app.chatRepository.deleteStatus(status.id)) {
                         is ResultState.Success -> {
                             statuses = statuses.filterNot { it.id == status.id }
+                            app.localCacheManager.saveStatuses(statuses)
                             viewingStatus = null
                         }
                         is ResultState.Error -> errorMessage = res.message

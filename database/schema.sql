@@ -129,3 +129,15 @@ CREATE TABLE IF NOT EXISTS status_views (
     CONSTRAINT fk_status_views_viewer FOREIGN KEY (viewer_id)
         REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 8. Stored Media Fallback (used when external Cloudinary upload is unconfigured/unavailable)
+CREATE TABLE IF NOT EXISTS stored_media (
+    id           VARCHAR(64)  NOT NULL,
+    owner_id     BIGINT       NOT NULL,
+    media_type   VARCHAR(16)  NOT NULL,
+    content_type VARCHAR(120) NOT NULL,
+    size_bytes   BIGINT       NOT NULL,
+    data         LONGBLOB     NOT NULL,
+    created_at   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_stored_media PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -8,14 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val LightColors = lightColorScheme(
-    primary = IndigoPrimary,
+    primary = EmeraldPrimary,
     onPrimary = Color.White,
-    primaryContainer = IndigoContainerLight,
-    onPrimaryContainer = Color(0xFF1E3A8A),
-    secondary = TealSecondary,
+    primaryContainer = EmeraldContainerLight,
+    onPrimaryContainer = Color(0xFF064E3B),
+    secondary = SilverSecondary,
     onSecondary = Color.White,
-    secondaryContainer = TealContainerLight,
-    onSecondaryContainer = Color(0xFF115E59),
+    secondaryContainer = SilverContainerLight,
+    onSecondaryContainer = Color(0xFF0F172A),
     background = BackgroundLight,
     onBackground = TextPrimaryLight,
     surface = SurfaceLight,
@@ -28,14 +28,14 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = IndigoPrimaryDark,
-    onPrimary = Color(0xFF0F172A),
-    primaryContainer = IndigoContainerDark,
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = TealSecondaryDark,
-    onSecondary = Color(0xFF042F2E),
-    secondaryContainer = TealContainerDark,
-    onSecondaryContainer = Color(0xFFCCFBF1),
+    primary = EmeraldPrimaryDark,
+    onPrimary = Color(0xFF042F2E),
+    primaryContainer = EmeraldContainerDark,
+    onPrimaryContainer = Color(0xFFD1FAE5),
+    secondary = SilverSecondaryDark,
+    onSecondary = Color(0xFF0B0F19),
+    secondaryContainer = SilverContainerDark,
+    onSecondaryContainer = Color(0xFFE2E8F0),
     background = BackgroundDark,
     onBackground = TextPrimaryDark,
     surface = SurfaceDark,

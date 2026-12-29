@@ -1,8 +1,11 @@
 package com.chatconnect.app.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.CreateConversationRequest
 import com.chatconnect.app.data.model.CreateStatusRequest
@@ -85,17 +88,32 @@ class ChatRepository(private val networkModule: NetworkModule) {
                         }
                     }
                 }
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                val isImage = mimeType.startsWith("image/")
+                val isVideo = mimeType.startsWith("video/")
+                val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: return@withContext ResultState.Error("Could not read selected file.")
-                val maxBytes = if (mimeType.startsWith("video/")) 25L * 1024L * 1024L else 10L * 1024L * 1024L
-                if (bytes.size > maxBytes) {
+
+                // Smart compression shrinks multi-MB photos to ~200-400 KB for instant uploads!
+                val (uploadBytes, uploadMime, uploadName) = if (isImage) {
+                    val compressed = compressImageBytes(rawBytes)
+                    if (compressed != null) {
+                        Triple(compressed, "image/jpeg", filename.substringBeforeLast('.') + ".jpg")
+                    } else {
+                        Triple(rawBytes, mimeType, filename)
+                    }
+                } else {
+                    Triple(rawBytes, mimeType, filename)
+                }
+
+                val maxBytes = if (isVideo) 25L * 1024L * 1024L else 10L * 1024L * 1024L
+                if (uploadBytes.size > maxBytes) {
                     return@withContext ResultState.Error(
-                        if (mimeType.startsWith("video/")) "Video must be under 25 MB."
+                        if (isVideo) "Video must be under 25 MB."
                         else "Photo must be under 10 MB."
                     )
                 }
-                val reqBody = bytes.toRequestBody(mimeType.toMediaTypeOrNull())
-                val part = MultipartBody.Part.createFormData("file", filename, reqBody)
+                val reqBody = uploadBytes.toRequestBody(uploadMime.toMediaTypeOrNull())
+                val part = MultipartBody.Part.createFormData("file", uploadName, reqBody)
                 val response = networkModule.apiService().uploadMedia(part)
                 val body = response.body()
                 if (response.isSuccessful && body?.data != null) {
@@ -144,6 +162,22 @@ class ChatRepository(private val networkModule: NetworkModule) {
     suspend fun unblockUser(userId: Long): ResultState<Unit> = safeVoidCall {
         networkModule.apiService().unblockUser(userId)
     }
+
+    private fun compressImageBytes(input: ByteArray): ByteArray? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(input, 0, input.size, bounds)
+        val maxSide = 1600
+        var sample = 1
+        while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = BitmapFactory.decodeByteArray(input, 0, input.size, opts) ?: return null
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+        bitmap.recycle()
+        out.toByteArray()
+    }.getOrNull()
 
     private suspend fun <T> safeCall(
         block: suspend () -> retrofit2.Response<com.chatconnect.app.data.model.ApiEnvelope<T>>

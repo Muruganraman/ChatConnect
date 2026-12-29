@@ -11,10 +11,18 @@ public record WsInboundMessage(
         Boolean typing,
         MessageType messageType,
         String mediaUrl,
-        String mediaPublicId
+        String mediaPublicId,
+        String callId,
+        String callType,
+        String sdp,
+        String candidate,
+        String sdpMid,
+        Integer sdpMLineIndex,
+        String callerName
 ) {
     public WsInboundMessage(WsInboundType type, Long conversationId, Long messageId,
                             String content, String clientMessageId, Boolean typing) {
-        this(type, conversationId, messageId, content, clientMessageId, typing, null, null, null);
+        this(type, conversationId, messageId, content, clientMessageId, typing,
+                null, null, null, null, null, null, null, null, null, null);
     }
 }
