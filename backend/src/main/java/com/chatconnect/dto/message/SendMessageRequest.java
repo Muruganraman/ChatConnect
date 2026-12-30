@@ -15,9 +15,10 @@ public record SendMessageRequest(
         String mediaPublicId,
         Long replyToMessageId,
         @Size(max = 200, message = "replyPreview must not exceed 200 characters.")
-        String replyPreview
+        String replyPreview,
+        Boolean viewOnce
 ) {
     public SendMessageRequest(String content, String clientMessageId) {
-        this(content, clientMessageId, MessageType.TEXT, null, null, null, null);
+        this(content, clientMessageId, MessageType.TEXT, null, null, null, null, false);
     }
 }

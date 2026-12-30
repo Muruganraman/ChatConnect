@@ -12,6 +12,7 @@ object Routes {
     const val MY_PROFILE = "my_profile"
     const val SETTINGS = "settings"
     const val BLOCKED_USERS = "blocked_users"
+    const val STARRED_MESSAGES = "starred_messages"
 
     fun chat(conversationId: Long) = "chat/$conversationId"
     fun profile(userId: Long) = "profile/$userId"

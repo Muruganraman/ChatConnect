@@ -1,7 +1,15 @@
 package com.chatconnect.app.ui.screens.settings
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,10 +17,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -25,6 +39,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,6 +71,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.chatconnect.app.BuildConfig
 import com.chatconnect.app.ChatConnectApp
+import com.chatconnect.app.data.local.ChatBubbleColor
 import com.chatconnect.app.data.local.ChatWallpaper
 import com.chatconnect.app.data.local.SessionState
 import com.chatconnect.app.data.local.ThemeMode
@@ -70,8 +86,10 @@ fun SettingsScreen(
     session: SessionState,
     onNavigateBack: () -> Unit,
     onOpenBlockedUsers: () -> Unit,
+    onOpenStarredMessages: () -> Unit = {},
     onLoggedOut: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var serverUrlInput by remember(session.serverBaseUrl) { mutableStateOf(session.serverBaseUrl) }
@@ -80,6 +98,27 @@ fun SettingsScreen(
     var showUpdateMobileDialog by remember { mutableStateOf(false) }
     var showAppLockDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val savedPath = runCatching {
+                val out = File(context.filesDir, "chat_wallpaper.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    out.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (out.exists() && out.length() > 0L) out.absolutePath else null
+            }.getOrNull()
+            if (savedPath != null) {
+                app.sessionManager.setCustomWallpaperPath(savedPath)
+                snackbarHostState.showSnackbar("Custom chat wallpaper set!")
+            } else {
+                snackbarHostState.showSnackbar("Could not load selected image.")
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -135,12 +174,45 @@ fun SettingsScreen(
                         Text("Chat Wallpaper", style = MaterialTheme.typography.titleSmall)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
                         ChatWallpaper.entries.forEach { wp ->
                             FilterChip(
-                                selected = session.wallpaper == wp,
+                                selected = session.customWallpaperPath == null && session.wallpaper == wp,
                                 onClick = { scope.launch { app.sessionManager.setWallpaper(wp) } },
                                 label = { Text(wp.label) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Wallpaper, null, modifier = Modifier.padding(end = 6.dp))
+                        Text(if (session.customWallpaperPath != null) "Change Gallery Wallpaper" else "Set Photo Wallpaper")
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text("Chat Bubble Color", style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ChatBubbleColor.entries.forEach { colorOpt ->
+                            val selected = session.bubbleColor == colorOpt
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(colorOpt.hexDark))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { scope.launch { app.sessionManager.setBubbleColor(colorOpt) } }
                             )
                         }
                     }
@@ -205,6 +277,26 @@ fun SettingsScreen(
             if (session.isAuthenticated) {
                 Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenStarredMessages)
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Star, null, tint = Color(0xFFFBBF24))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Starred Messages", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Quick access to your saved messages",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

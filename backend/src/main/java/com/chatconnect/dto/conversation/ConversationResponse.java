@@ -12,6 +12,12 @@ public record ConversationResponse(
         long unreadCount,
         boolean blockedByMe,
         boolean blockedByOther,
-        Instant createdAt
+        Instant createdAt,
+        int disappearingSeconds
 ) {
+    public ConversationResponse(Long id, UserResponse peer, MessageResponse lastMessage,
+                                long unreadCount, boolean blockedByMe, boolean blockedByOther,
+                                Instant createdAt) {
+        this(id, peer, lastMessage, unreadCount, blockedByMe, blockedByOther, createdAt, 0);
+    }
 }

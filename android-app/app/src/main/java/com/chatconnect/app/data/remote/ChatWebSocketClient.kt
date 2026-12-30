@@ -202,7 +202,8 @@ class ChatWebSocketClient(
         mediaUrl: String? = null,
         mediaPublicId: String? = null,
         replyToMessageId: Long? = null,
-        replyPreview: String? = null
+        replyPreview: String? = null,
+        viewOnce: Boolean? = null
     ): Boolean {
         return sendFrame(
             WsInboundFrame(
@@ -214,7 +215,8 @@ class ChatWebSocketClient(
                 mediaUrl = mediaUrl,
                 mediaPublicId = mediaPublicId,
                 replyToMessageId = replyToMessageId,
-                replyPreview = replyPreview
+                replyPreview = replyPreview,
+                viewOnce = viewOnce
             )
         )
     }

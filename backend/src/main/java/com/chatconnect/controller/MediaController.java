@@ -56,12 +56,18 @@ public class MediaController {
         boolean isImage = contentType.startsWith("image/");
         boolean isVideo = contentType.startsWith("video/");
         boolean isAudio = contentType.startsWith("audio/");
-        if (!isImage && !isVideo && !isAudio) {
-            throw new BadRequestException("INVALID_MEDIA_TYPE", "Only image, video, and audio files are supported.");
+        boolean isDocument = contentType.startsWith("application/pdf")
+                || contentType.startsWith("application/zip")
+                || contentType.startsWith("application/msword")
+                || contentType.startsWith("application/vnd.")
+                || contentType.startsWith("text/")
+                || contentType.equals("application/octet-stream");
+        if (!isImage && !isVideo && !isAudio && !isDocument) {
+            throw new BadRequestException("INVALID_MEDIA_TYPE", "File type not supported.");
         }
 
         // Primary: try Cloudinary for photo/video (supports larger videos & CDN optimization).
-        if (!isAudio) {
+        if (isImage || isVideo) {
             try {
                 MediaUploadResponse result = cloudinaryService.uploadMedia(file, currentUserId);
                 return ResponseEntity.ok(ApiResponse.ok("Media uploaded.", result));
@@ -81,7 +87,9 @@ public class MediaController {
         try {
             byte[] bytes = file.getBytes();
             String id = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-            MessageType mediaType = isImage ? MessageType.IMAGE : (isAudio ? MessageType.AUDIO : MessageType.VIDEO);
+            MessageType mediaType = isImage ? MessageType.IMAGE
+                    : (isAudio ? MessageType.AUDIO
+                    : (isVideo ? MessageType.VIDEO : MessageType.DOCUMENT));
             storedMediaRepository.save(new StoredMedia(id, currentUserId, mediaType, contentType, bytes.length, bytes));
 
             String baseUrl = resolvePublicBaseUrl(request);

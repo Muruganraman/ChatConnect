@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,6 +19,7 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
             SELECT m FROM Message m
             JOIN FETCH m.sender
             WHERE m.conversation.id = :conversationId
+              AND (m.expiresAt IS NULL OR m.expiresAt > :now)
               AND NOT EXISTS (
                   SELECT 1 FROM MessageDeletion md
                   WHERE md.message.id = m.id AND md.user.id = :userId
@@ -27,6 +29,7 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
             countQuery = """
             SELECT COUNT(m) FROM Message m
             WHERE m.conversation.id = :conversationId
+              AND (m.expiresAt IS NULL OR m.expiresAt > :now)
               AND NOT EXISTS (
                   SELECT 1 FROM MessageDeletion md
                   WHERE md.message.id = m.id AND md.user.id = :userId
@@ -34,12 +37,14 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
             """)
     Page<Message> findByConversationIdOrderByNewestForUser(@Param("conversationId") Long conversationId,
                                                            @Param("userId") Long userId,
+                                                           @Param("now") Instant now,
                                                            Pageable pageable);
 
     @Query("""
             SELECT m FROM Message m
             JOIN FETCH m.sender
             WHERE m.conversation.id = :conversationId
+              AND (m.expiresAt IS NULL OR m.expiresAt > :now)
               AND NOT EXISTS (
                   SELECT 1 FROM MessageDeletion md
                   WHERE md.message.id = m.id AND md.user.id = :userId
@@ -48,7 +53,12 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
             """)
     List<Message> findLatestVisibleForUser(@Param("conversationId") Long conversationId,
                                            @Param("userId") Long userId,
+                                           @Param("now") Instant now,
                                            Pageable pageable);
+
+    @Modifying
+    @Query("DELETE FROM Message m WHERE m.expiresAt IS NOT NULL AND m.expiresAt <= :now")
+    int deleteExpiredMessages(@Param("now") Instant now);
 
     Optional<Message> findFirstByConversationIdOrderByCreatedAtDescIdDesc(Long conversationId);
 

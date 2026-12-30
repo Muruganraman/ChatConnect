@@ -1,11 +1,16 @@
 package com.chatconnect.app.ui.components
 
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,9 +27,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.LooksOne
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -38,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,9 +56,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.chatconnect.app.data.model.MessageDto
@@ -63,6 +75,7 @@ import com.chatconnect.app.ui.theme.SentBubbleLight
 import com.chatconnect.app.util.TimeFormatter
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlin.math.roundToInt
 
 private val reactionGson = Gson()
 
@@ -80,13 +93,18 @@ private fun parseReactions(raw: String?): List<String> {
 fun MessageBubble(
     message: MessageDto,
     isMine: Boolean,
+    sentBubbleColor: Color? = null,
     onLongPressOwn: ((MessageDto) -> Unit)? = null,
+    onSwipeReply: ((MessageDto) -> Unit)? = null,
     onOpenImage: ((String) -> Unit)? = null,
     onOpenVideo: ((String) -> Unit)? = null,
+    onOpenViewOnce: ((MessageDto) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
     val bubbleColor = when {
+        isMine && sentBubbleColor != null -> sentBubbleColor
         isMine && isDark -> SentBubbleDark
         isMine -> SentBubbleLight
         isDark -> ReceivedBubbleDark
@@ -101,14 +119,31 @@ fun MessageBubble(
         RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     }
 
-    val isMedia = (message.messageType == MessageType.IMAGE || message.messageType == MessageType.VIDEO) &&
+    val isMedia = !message.viewOnce &&
+        (message.messageType == MessageType.IMAGE || message.messageType == MessageType.VIDEO) &&
         !message.mediaUrl.isNullOrBlank()
     val reactions = remember(message.reactions) { parseReactions(message.reactions) }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp),
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
+            .draggable(
+                orientation = Orientation.Horizontal,
+                state = rememberDraggableState { delta ->
+                    if (!message.isPendingLocal && onSwipeReply != null) {
+                        dragOffsetX = (dragOffsetX + delta).coerceIn(0f, 140f)
+                    }
+                },
+                onDragStopped = {
+                    if (dragOffsetX >= 95f && !message.isPendingLocal) {
+                        onSwipeReply?.invoke(message)
+                    }
+                    dragOffsetX = 0f
+                }
+            ),
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {
         Surface(
@@ -165,6 +200,34 @@ fun MessageBubble(
 
                 val mediaUrl = message.mediaUrl
                 when {
+                    message.viewOnce -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clickable(enabled = !message.viewOnceOpened && !isMine && !mediaUrl.isNullOrBlank()) {
+                                    onOpenViewOnce?.invoke(message)
+                                }
+                                .padding(vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LooksOne,
+                                contentDescription = "View once",
+                                tint = if (message.viewOnceOpened) metaColor else textColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    message.viewOnceOpened -> "Opened"
+                                    isMine -> if (message.messageType == MessageType.VIDEO) "View once video" else "View once photo"
+                                    else -> "Tap to view once"
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontStyle = if (message.viewOnceOpened) FontStyle.Italic else FontStyle.Normal,
+                                color = if (message.viewOnceOpened) metaColor else textColor
+                            )
+                        }
+                    }
                     message.messageType == MessageType.IMAGE && !mediaUrl.isNullOrBlank() -> {
                         SubcomposeAsyncImage(
                             model = mediaUrl,
@@ -217,12 +280,7 @@ fun MessageBubble(
                                     .background(Color.White.copy(alpha = 0.9f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play video",
-                                    tint = Color(0xFF0F172A),
-                                    modifier = Modifier.size(34.dp)
-                                )
+                                Icon(Icons.Rounded.PlayArrow, "Play video", tint = Color(0xFF0F172A), modifier = Modifier.size(34.dp))
                             }
                             Row(
                                 modifier = Modifier
@@ -246,6 +304,52 @@ fun MessageBubble(
                     }
                     message.messageType == MessageType.AUDIO && !mediaUrl.isNullOrBlank() -> {
                         VoiceNotePlayer(url = mediaUrl, tint = textColor, metaColor = metaColor)
+                    }
+                    message.messageType == MessageType.DOCUMENT && !mediaUrl.isNullOrBlank() -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mediaUrl)))
+                                    }
+                                }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Description, null, tint = textColor, modifier = Modifier.size(28.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    text = message.content.ifBlank { "Document" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text("Tap to open / download", style = MaterialTheme.typography.labelSmall, color = metaColor)
+                            }
+                        }
+                    }
+                    message.messageType == MessageType.LOCATION -> {
+                        val mapUrl = Regex("https://[^\\s]+").find(message.content)?.value
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clickable(enabled = mapUrl != null) {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapUrl!!)))
+                                    }
+                                }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Rounded.LocationOn, null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(28.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("Shared Location", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = textColor)
+                                Text("Tap to open in Maps", style = MaterialTheme.typography.labelSmall, color = metaColor)
+                            }
+                        }
                     }
                     else -> {
                         Text(
@@ -313,6 +417,7 @@ fun MessageBubble(
 private fun VoiceNotePlayer(url: String, tint: Color, metaColor: Color) {
     var isPlaying by remember(url) { mutableStateOf(false) }
     var isPreparing by remember(url) { mutableStateOf(false) }
+    var speed by remember(url) { mutableFloatStateOf(1f) }
     var player by remember(url) { mutableStateOf<MediaPlayer?>(null) }
 
     DisposableEffect(url) {
@@ -325,7 +430,7 @@ private fun VoiceNotePlayer(url: String, tint: Color, metaColor: Color) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .widthIn(min = 175.dp)
+            .widthIn(min = 210.dp)
             .padding(vertical = 2.dp)
     ) {
         Box(
@@ -358,6 +463,7 @@ private fun VoiceNotePlayer(url: String, tint: Color, metaColor: Color) {
                                 setOnPreparedListener {
                                     isPreparing = false
                                     isPlaying = true
+                                    runCatching { it.playbackParams = it.playbackParams.setSpeed(speed) }
                                     it.start()
                                 }
                                 setOnCompletionListener {
@@ -372,9 +478,7 @@ private fun VoiceNotePlayer(url: String, tint: Color, metaColor: Color) {
                                 player = this
                                 prepareAsync()
                             }
-                        }.onFailure {
-                            isPreparing = false
-                        }
+                        }.onFailure { isPreparing = false }
                     }
                 },
             contentAlignment = Alignment.Center
@@ -390,43 +494,48 @@ private fun VoiceNotePlayer(url: String, tint: Color, metaColor: Color) {
                 )
             }
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Icon(Icons.Rounded.GraphicEq, null, tint = metaColor, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(Icons.Rounded.GraphicEq, null, tint = metaColor, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = if (isPlaying) "Playing..." else "Voice message",
+            text = if (isPlaying) "Playing..." else "Voice",
             style = MaterialTheme.typography.bodyMedium,
             color = tint
         )
+        Spacer(modifier = Modifier.weight(1f))
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = tint.copy(alpha = 0.2f),
+            modifier = Modifier.clickable {
+                speed = when (speed) {
+                    1f -> 1.5f
+                    1.5f -> 2f
+                    else -> 1f
+                }
+                player?.let { mp ->
+                    if (isPlaying) {
+                        runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) }
+                    }
+                }
+            }
+        ) {
+            Text(
+                text = if (speed == 1.5f) "1.5x" else "${speed.toInt()}x",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            )
+        }
     }
 }
 
 @Composable
 private fun ReceiptIcon(message: MessageDto) {
     when {
-        message.isPendingLocal -> Icon(
-            imageVector = Icons.Rounded.Schedule,
-            contentDescription = "Sending",
-            tint = ReceiptMutedTint,
-            modifier = Modifier.size(14.dp)
-        )
-        message.status == MessageStatus.SENT -> Icon(
-            imageVector = Icons.Rounded.Done,
-            contentDescription = "Sent",
-            tint = ReceiptMutedTint,
-            modifier = Modifier.size(15.dp)
-        )
-        message.status == MessageStatus.DELIVERED -> Icon(
-            imageVector = Icons.Rounded.DoneAll,
-            contentDescription = "Delivered",
-            tint = ReceiptMutedTint,
-            modifier = Modifier.size(15.dp)
-        )
-        message.status == MessageStatus.READ -> Icon(
-            imageVector = Icons.Rounded.DoneAll,
-            contentDescription = "Read",
-            tint = ReceiptReadTint,
-            modifier = Modifier.size(15.dp)
-        )
+        message.isPendingLocal -> Icon(Icons.Rounded.Schedule, "Sending", tint = ReceiptMutedTint, modifier = Modifier.size(14.dp))
+        message.status == MessageStatus.SENT -> Icon(Icons.Rounded.Done, "Sent", tint = ReceiptMutedTint, modifier = Modifier.size(15.dp))
+        message.status == MessageStatus.DELIVERED -> Icon(Icons.Rounded.DoneAll, "Delivered", tint = ReceiptMutedTint, modifier = Modifier.size(15.dp))
+        message.status == MessageStatus.READ -> Icon(Icons.Rounded.DoneAll, "Read", tint = ReceiptReadTint, modifier = Modifier.size(15.dp))
     }
 }

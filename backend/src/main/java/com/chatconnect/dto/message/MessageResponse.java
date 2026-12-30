@@ -21,7 +21,10 @@ public record MessageResponse(
         Instant editedAt,
         boolean pinned,
         String reactions,
-        boolean starred
+        boolean starred,
+        boolean viewOnce,
+        boolean viewOnceOpened,
+        Instant expiresAt
 ) {
     public static MessageResponse from(Message message) {
         return from(message, false);
@@ -35,7 +38,7 @@ public record MessageResponse(
                 message.getSender().getUsername(),
                 message.getContent(),
                 message.getMessageType() == null ? MessageType.TEXT : message.getMessageType(),
-                message.getMediaUrl(),
+                message.isViewOnceOpened() ? null : message.getMediaUrl(),
                 message.getStatus(),
                 message.getCreatedAt(),
                 message.getReplyToMessageId(),
@@ -43,7 +46,10 @@ public record MessageResponse(
                 message.getEditedAt(),
                 message.isPinned(),
                 message.getReactions(),
-                starred
+                starred,
+                message.isViewOnce(),
+                message.isViewOnceOpened(),
+                message.getExpiresAt()
         );
     }
 }

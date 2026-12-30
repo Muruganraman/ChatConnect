@@ -63,7 +63,8 @@ class ChatRepository(private val networkModule: NetworkModule) {
         mediaUrl: String? = null,
         mediaPublicId: String? = null,
         replyToMessageId: Long? = null,
-        replyPreview: String? = null
+        replyPreview: String? = null,
+        viewOnce: Boolean? = null
     ): ResultState<MessageDto> = safeCall {
         networkModule.apiService().sendMessageRest(
             conversationId,
@@ -74,10 +75,54 @@ class ChatRepository(private val networkModule: NetworkModule) {
                 mediaUrl = mediaUrl,
                 mediaPublicId = mediaPublicId,
                 replyToMessageId = replyToMessageId,
-                replyPreview = replyPreview
+                replyPreview = replyPreview,
+                viewOnce = viewOnce
             )
         )
     }
+
+    suspend fun setDisappearingTimer(conversationId: Long, seconds: Int): ResultState<ConversationDto> = safeCall {
+        networkModule.apiService().setDisappearingTimer(conversationId, seconds)
+    }
+
+    suspend fun openViewOnce(messageId: Long): ResultState<MessageDto> = safeCall {
+        networkModule.apiService().openViewOnce(messageId)
+    }
+
+    suspend fun uploadDocument(context: Context, uri: Uri): ResultState<Pair<MediaUploadDto, String>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val resolver = context.contentResolver
+                val mimeType = resolver.getType(uri) ?: "application/octet-stream"
+                var filename = "document.pdf"
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            val name = c.getString(idx)
+                            if (!name.isNullOrBlank()) filename = name
+                        }
+                    }
+                }
+                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: return@withContext ResultState.Error("Could not read document.")
+                if (bytes.size > 12L * 1024L * 1024L) {
+                    return@withContext ResultState.Error("Document must be under 12 MB.")
+                }
+                val reqBody = bytes.toRequestBody(mimeType.toMediaTypeOrNull())
+                val part = MultipartBody.Part.createFormData("file", filename, reqBody)
+                val response = networkModule.apiService().uploadMedia(part)
+                val body = response.body()
+                if (response.isSuccessful && body?.data != null) {
+                    ResultState.Success(body.data to filename)
+                } else {
+                    val (code, msg) = errorParser.parseError(response)
+                    ResultState.Error(msg, code)
+                }
+            } catch (ex: Exception) {
+                ResultState.Error(errorParser.parseThrowable(ex))
+            }
+        }
 
     suspend fun uploadAudioFile(file: java.io.File): ResultState<MediaUploadDto> =
         withContext(Dispatchers.IO) {

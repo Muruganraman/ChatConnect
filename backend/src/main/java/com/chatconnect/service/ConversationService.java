@@ -19,6 +19,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -194,7 +195,7 @@ public class ConversationService {
         );
 
         MessageResponse lastMessage = messageRepository
-                .findLatestVisibleForUser(conversation.getId(), currentUserId, PageRequest.of(0, 1))
+                .findLatestVisibleForUser(conversation.getId(), currentUserId, Instant.now(), PageRequest.of(0, 1))
                 .stream()
                 .findFirst()
                 .map(MessageResponse::from)
@@ -209,7 +210,19 @@ public class ConversationService {
                 unreadCount,
                 blockedByMe,
                 blockedByOther,
-                conversation.getCreatedAt()
+                conversation.getCreatedAt(),
+                conversation.getDisappearingSeconds()
         );
+    }
+
+    @Transactional
+    public ConversationResponse setDisappearingTimer(Long conversationId, Long currentUserId, int seconds) {
+        if (seconds != 0 && seconds != 86400 && seconds != 604800) {
+            throw new BadRequestException("INVALID_TIMER", "Allowed values: 0 (off), 86400 (24h), 604800 (7d).");
+        }
+        Conversation conversation = assertParticipantAndGetConversation(conversationId, currentUserId);
+        conversation.setDisappearingSeconds(seconds);
+        conversationRepository.save(conversation);
+        return buildConversationResponse(conversation, currentUserId);
     }
 }

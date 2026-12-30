@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
     token_version   INT             NOT NULL DEFAULT 0,
     created_at      TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     last_seen       TIMESTAMP(3)    NULL DEFAULT NULL,
+    avatar_url      VARCHAR(1024)   NULL DEFAULT NULL,
+    bio             VARCHAR(200)    NULL DEFAULT NULL,
     CONSTRAINT pk_users PRIMARY KEY (id),
     CONSTRAINT uk_users_username UNIQUE (username),
     CONSTRAINT uk_users_email UNIQUE (email),
@@ -32,7 +34,8 @@ CREATE INDEX idx_users_mobile ON users (mobile_number);
 CREATE TABLE IF NOT EXISTS conversations (
     id              BIGINT          NOT NULL AUTO_INCREMENT,
     pair_key        VARCHAR(64)     NOT NULL,
-    created_at      TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    created_at           TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    disappearing_seconds INT             NOT NULL DEFAULT 0,
     CONSTRAINT pk_conversations PRIMARY KEY (id),
     CONSTRAINT uk_conversations_pair_key UNIQUE (pair_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -66,11 +69,19 @@ CREATE TABLE IF NOT EXISTS messages (
     message_type    VARCHAR(16)     NOT NULL DEFAULT 'TEXT',
     media_url       VARCHAR(1024)   NULL DEFAULT NULL,
     media_public_id VARCHAR(255)    NULL DEFAULT NULL,
-    status          VARCHAR(16)     NOT NULL DEFAULT 'SENT',
-    created_at      TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    status              VARCHAR(16)     NOT NULL DEFAULT 'SENT',
+    created_at          TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    reply_to_message_id BIGINT          NULL DEFAULT NULL,
+    reply_preview       VARCHAR(200)    NULL DEFAULT NULL,
+    edited_at           TIMESTAMP(3)    NULL DEFAULT NULL,
+    pinned              BOOLEAN         NOT NULL DEFAULT FALSE,
+    reactions           VARCHAR(1000)   NULL DEFAULT NULL,
+    view_once           BOOLEAN         NOT NULL DEFAULT FALSE,
+    view_once_opened    BOOLEAN         NOT NULL DEFAULT FALSE,
+    expires_at          TIMESTAMP(3)    NULL DEFAULT NULL,
     CONSTRAINT pk_messages PRIMARY KEY (id),
     CONSTRAINT chk_messages_status CHECK (status IN ('SENT', 'DELIVERED', 'READ')),
-    CONSTRAINT chk_messages_type CHECK (message_type IN ('TEXT', 'IMAGE', 'VIDEO')),
+    CONSTRAINT chk_messages_type CHECK (message_type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'LOCATION')),
     CONSTRAINT fk_messages_conversation FOREIGN KEY (conversation_id)
         REFERENCES conversations (id) ON DELETE CASCADE,
     CONSTRAINT fk_messages_sender FOREIGN KEY (sender_id)

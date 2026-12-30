@@ -20,11 +20,12 @@ public record WsInboundMessage(
         Integer sdpMLineIndex,
         String callerName,
         Long replyToMessageId,
-        String replyPreview
+        String replyPreview,
+        Boolean viewOnce
 ) {
     public WsInboundMessage(WsInboundType type, Long conversationId, Long messageId,
                             String content, String clientMessageId, Boolean typing) {
         this(type, conversationId, messageId, content, clientMessageId, typing,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, false);
     }
 }

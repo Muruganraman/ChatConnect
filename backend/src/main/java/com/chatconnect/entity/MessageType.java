@@ -4,5 +4,7 @@ public enum MessageType {
     TEXT,
     IMAGE,
     VIDEO,
-    AUDIO
+    AUDIO,
+    DOCUMENT,
+    LOCATION
 }

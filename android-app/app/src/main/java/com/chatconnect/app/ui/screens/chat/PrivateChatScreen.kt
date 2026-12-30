@@ -3,8 +3,13 @@ package com.chatconnect.app.ui.screens.chat
 import android.net.Uri
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.location.LocationManager
 import android.media.MediaRecorder
 import android.os.Build
+import java.io.ByteArrayOutputStream
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,12 +40,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forward
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LooksOne
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
@@ -49,6 +60,7 @@ import androidx.compose.material.icons.rounded.Reply
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -126,6 +138,8 @@ fun PrivateChatScreen(
     val listState = rememberLazyListState()
     val isDark = isSystemInDarkTheme()
     val chatBgColor = if (isDark) Color(sessionState.wallpaper.hexDark) else Color(sessionState.wallpaper.hexLight)
+    val sentBubbleColor = if (isDark) Color(sessionState.bubbleColor.hexDark) else Color(sessionState.bubbleColor.hexLight)
+    val customWallpaperFile = sessionState.customWallpaperPath?.let { File(it) }?.takeIf { it.exists() }
 
     var conversation by remember { mutableStateOf<ConversationDto?>(null) }
     var messages by remember { mutableStateOf<List<MessageDto>>(emptyList()) } // newest first for reverseLayout
@@ -146,6 +160,12 @@ fun PrivateChatScreen(
     var messageToDelete by remember { mutableStateOf<MessageDto?>(null) }
     var editingMessage by remember { mutableStateOf<MessageDto?>(null) }
     var replyingToMessage by remember { mutableStateOf<MessageDto?>(null) }
+    var forwardingMessage by remember { mutableStateOf<MessageDto?>(null) }
+    var forwardTargets by remember { mutableStateOf<List<ConversationDto>>(emptyList()) }
+    var attachMenuExpanded by remember { mutableStateOf(false) }
+    var sendNextMediaViewOnce by remember { mutableStateOf(false) }
+    var viewOnceViewerUrl by remember { mutableStateOf<String?>(null) }
+    var showDisappearingDialog by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showBlockDialog by remember { mutableStateOf(false) }
@@ -321,6 +341,8 @@ fun PrivateChatScreen(
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
+        val viewOnceFlag = sendNextMediaViewOnce
+        sendNextMediaViewOnce = false
         if (uri == null) return@rememberLauncherForActivityResult
         if (conversation?.blockedByMe == true || conversation?.blockedByOther == true) {
             scope.launch { snackbarHostState.showSnackbar("Messaging is disabled while a block is active.") }
@@ -346,7 +368,8 @@ fun PrivateChatScreen(
                         status = MessageStatus.SENT,
                         createdAt = Instant.now().toString(),
                         isPendingLocal = true,
-                        clientMessageId = clientId
+                        clientMessageId = clientId,
+                        viewOnce = viewOnceFlag
                     )
                     messages = listOf(optimistic) + messages
                     val sentWs = app.webSocketClient.sendChatMessage(
@@ -355,7 +378,8 @@ fun PrivateChatScreen(
                         clientMessageId = clientId,
                         messageType = info.mediaType,
                         mediaUrl = info.url,
-                        mediaPublicId = info.publicId
+                        mediaPublicId = info.publicId,
+                        viewOnce = viewOnceFlag
                     )
                     scope.launch {
                         if (sentWs) {
@@ -365,7 +389,7 @@ fun PrivateChatScreen(
                             app.webSocketClient.reconnectNow()
                         }
                         when (val res = app.chatRepository.sendMessageRest(
-                            conversationId, caption, clientId, info.mediaType, info.url, info.publicId
+                            conversationId, caption, clientId, info.mediaType, info.url, info.publicId, viewOnce = viewOnceFlag
                         )) {
                             is ResultState.Success -> {
                                 val serverMsg = res.data
@@ -389,6 +413,114 @@ fun PrivateChatScreen(
                 else -> Unit
             }
             isUploadingMedia = false
+        }
+    }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isUploadingMedia = true
+            when (val upload = app.chatRepository.uploadDocument(context, uri)) {
+                is ResultState.Success -> {
+                    val (info, docName) = upload.data
+                    val clientId = UUID.randomUUID().toString()
+                    when (val res = app.chatRepository.sendMessageRest(
+                        conversationId, docName, clientId, MessageType.DOCUMENT, info.url, info.publicId
+                    )) {
+                        is ResultState.Success -> {
+                            messages = listOf(res.data) + messages.filterNot { it.id == res.data.id }
+                            app.localCacheManager.saveMessages(conversationId, messages)
+                        }
+                        is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                        else -> Unit
+                    }
+                }
+                is ResultState.Error -> snackbarHostState.showSnackbar(upload.message)
+                else -> Unit
+            }
+            isUploadingMedia = false
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap: Bitmap? ->
+        if (bitmap == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isUploadingMedia = true
+            val tempFile = File(context.cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+            runCatching {
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                tempFile.writeBytes(out.toByteArray())
+            }
+            val uri = Uri.fromFile(tempFile)
+            when (val upload = app.chatRepository.uploadMedia(context, uri)) {
+                is ResultState.Success -> {
+                    val info = upload.data
+                    val clientId = UUID.randomUUID().toString()
+                    when (val res = app.chatRepository.sendMessageRest(
+                        conversationId, "Photo", clientId, MessageType.IMAGE, info.url, info.publicId
+                    )) {
+                        is ResultState.Success -> {
+                            messages = listOf(res.data) + messages.filterNot { it.id == res.data.id }
+                            app.localCacheManager.saveMessages(conversationId, messages)
+                        }
+                        is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                        else -> Unit
+                    }
+                }
+                is ResultState.Error -> snackbarHostState.showSnackbar(upload.message)
+                else -> Unit
+            }
+            runCatching { tempFile.delete() }
+            isUploadingMedia = false
+        }
+    }
+
+    fun sendCurrentLocation() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            scope.launch { snackbarHostState.showSnackbar("Location permission required.") }
+            return
+        }
+        val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager
+        val loc = runCatching {
+            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+        }.getOrNull()
+        if (loc == null) {
+            scope.launch { snackbarHostState.showSnackbar("Turn on GPS/Location and try again.") }
+            return
+        }
+        val url = "https://maps.google.com/?q=${loc.latitude},${loc.longitude}"
+        val content = "Shared Location: $url"
+        val clientId = UUID.randomUUID().toString()
+        scope.launch {
+            when (val res = app.chatRepository.sendMessageRest(conversationId, content, clientId, MessageType.LOCATION)) {
+                is ResultState.Success -> {
+                    messages = listOf(res.data) + messages.filterNot { it.id == res.data.id }
+                    app.localCacheManager.saveMessages(conversationId, messages)
+                }
+                is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                else -> Unit
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        ) {
+            sendCurrentLocation()
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("Location permission denied.") }
         }
     }
 
@@ -743,6 +875,14 @@ fun PrivateChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Disappearing Messages") },
+                                    leadingIcon = { Icon(Icons.Rounded.Timer, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showDisappearingDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text(if (blockedByMe) "Unblock User" else "Block User") },
                                     leadingIcon = { Icon(Icons.Rounded.Block, null) },
                                     onClick = {
@@ -826,6 +966,15 @@ fun PrivateChatScreen(
             }
 
             Box(modifier = Modifier.weight(1f)) {
+                if (customWallpaperFile != null) {
+                    AsyncImage(
+                        model = customWallpaperFile,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (isDark) 0.45f else 0.18f)))
+                }
                 when {
                     isLoading -> LoadingView("Loading conversation...")
                     messages.isEmpty() -> EmptyStateView(
@@ -849,9 +998,27 @@ fun PrivateChatScreen(
                             MessageBubble(
                                 message = msg,
                                 isMine = msg.senderId == currentUserId,
+                                sentBubbleColor = sentBubbleColor,
                                 onLongPressOwn = { messageToDelete = it },
+                                onSwipeReply = { replyingToMessage = it },
                                 onOpenImage = { viewerImageUrl = it },
-                                onOpenVideo = { viewerVideoUrl = it }
+                                onOpenVideo = { viewerVideoUrl = it },
+                                onOpenViewOnce = { targetOnce ->
+                                    val url = targetOnce.mediaUrl
+                                    if (!url.isNullOrBlank()) {
+                                        viewOnceViewerUrl = url
+                                        scope.launch {
+                                            when (val res = app.chatRepository.openViewOnce(targetOnce.id)) {
+                                                is ResultState.Success -> {
+                                                    messages = messages.map {
+                                                        if (it.id == targetOnce.id) res.data.copy(starred = it.starred) else it
+                                                    }
+                                                }
+                                                else -> Unit
+                                            }
+                                        }
+                                    }
+                                }
                             )
                         }
                         if (hasMore && searchQuery.isBlank()) {
@@ -946,19 +1113,69 @@ fun PrivateChatScreen(
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.Bottom
                         ) {
-                            IconButton(
-                                onClick = {
-                                    mediaPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            Box {
+                                IconButton(
+                                    onClick = { attachMenuExpanded = true },
+                                    enabled = !isUploadingMedia
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AttachFile,
+                                        contentDescription = "Attach media or file",
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
-                                },
-                                enabled = !isUploadingMedia
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddPhotoAlternate,
-                                    contentDescription = "Share photo or video",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                                }
+                                DropdownMenu(
+                                    expanded = attachMenuExpanded,
+                                    onDismissRequest = { attachMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Gallery (Photo / Video)") },
+                                        leadingIcon = { Icon(Icons.Rounded.AddPhotoAlternate, null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            sendNextMediaViewOnce = false
+                                            mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("View Once Photo") },
+                                        leadingIcon = { Icon(Icons.Rounded.LooksOne, null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            sendNextMediaViewOnce = true
+                                            mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Camera Photo") },
+                                        leadingIcon = { Icon(Icons.Rounded.CameraAlt, null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            cameraLauncher.launch(null)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Document / PDF") },
+                                        leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            documentPicker.launch(arrayOf("*/*"))
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Share Location") },
+                                        leadingIcon = { Icon(Icons.Rounded.LocationOn, null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                                                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                            if (granted) sendCurrentLocation()
+                                            else locationPermissionLauncher.launch(
+                                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                            )
+                                        }
+                                    )
+                                }
                             }
                             OutlinedTextField(
                                 value = inputText,
@@ -1060,6 +1277,23 @@ fun PrivateChatScreen(
                         Icon(Icons.Rounded.Reply, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Reply")
+                    }
+                    TextButton(
+                        onClick = {
+                            messageToDelete = null
+                            forwardingMessage = target
+                            scope.launch {
+                                when (val res = app.chatRepository.getConversations()) {
+                                    is ResultState.Success -> forwardTargets = res.data
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Forward, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Forward")
                     }
                     TextButton(
                         onClick = {
@@ -1258,9 +1492,90 @@ fun PrivateChatScreen(
     }
 
     viewerImageUrl?.let { url ->
-        FullscreenImageDialog(imageUrl = url, onDismiss = { viewerImageUrl = null })
+        FullscreenImageDialog(imageUrl = url, allowSave = true, onDismiss = { viewerImageUrl = null })
+    }
+    viewOnceViewerUrl?.let { url ->
+        FullscreenImageDialog(imageUrl = url, allowSave = false, onDismiss = { viewOnceViewerUrl = null })
     }
     viewerVideoUrl?.let { url ->
         FullscreenVideoDialog(videoUrl = url, onDismiss = { viewerVideoUrl = null })
+    }
+
+    forwardingMessage?.let { target ->
+        AlertDialog(
+            onDismissRequest = { forwardingMessage = null },
+            title = { Text("Forward message to") },
+            text = {
+                Column {
+                    if (forwardTargets.isEmpty()) {
+                        Text("No conversations found.")
+                    } else {
+                        forwardTargets.forEach { conv ->
+                            TextButton(
+                                onClick = {
+                                    forwardingMessage = null
+                                    scope.launch {
+                                        val cid = UUID.randomUUID().toString()
+                                        when (app.chatRepository.sendMessageRest(
+                                            conv.id, target.content, cid, target.messageType, target.mediaUrl
+                                        )) {
+                                            is ResultState.Success -> snackbarHostState.showSnackbar("Forwarded to ${conv.peer.username}!")
+                                            is ResultState.Error -> snackbarHostState.showSnackbar("Could not forward.")
+                                            else -> Unit
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(conv.peer.username)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { forwardingMessage = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showDisappearingDialog) {
+        val currentTimer = conversation?.disappearingSeconds ?: 0
+        AlertDialog(
+            onDismissRequest = { showDisappearingDialog = false },
+            title = { Text("Disappearing Messages") },
+            text = {
+                Column {
+                    listOf(0 to "Off", 86400 to "24 Hours", 604800 to "7 Days").forEach { (sec, label) ->
+                        TextButton(
+                            onClick = {
+                                showDisappearingDialog = false
+                                scope.launch {
+                                    when (val res = app.chatRepository.setDisappearingTimer(conversationId, sec)) {
+                                        is ResultState.Success -> {
+                                            conversation = res.data
+                                            snackbarHostState.showSnackbar("Disappearing timer: $label")
+                                        }
+                                        is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                                        else -> Unit
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (currentTimer == sec) "✓ $label" else label,
+                                fontWeight = if (currentTimer == sec) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDisappearingDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }

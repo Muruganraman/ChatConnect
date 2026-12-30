@@ -58,7 +58,8 @@ public class MessageController {
                 request.mediaUrl(),
                 request.mediaPublicId(),
                 request.replyToMessageId(),
-                request.replyPreview()
+                request.replyPreview(),
+                request.viewOnce()
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Message sent.", response));
@@ -108,6 +109,12 @@ public class MessageController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         boolean starred = messageService.toggleStarMessage(messageId, currentUserId);
         return ResponseEntity.ok(ApiResponse.ok(starred ? "Message starred." : "Star removed.", Map.of("starred", starred)));
+    }
+
+    @PostMapping("/messages/{id}/open-once")
+    public ResponseEntity<ApiResponse<MessageResponse>> openViewOnce(@PathVariable("id") Long messageId) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.ok("View-once opened.", messageService.markViewOnceOpened(messageId, currentUserId)));
     }
 
     @GetMapping("/messages/starred")

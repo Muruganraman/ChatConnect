@@ -34,6 +34,9 @@ public class Conversation {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "disappearing_seconds", nullable = false)
+    private int disappearingSeconds = 0;
+
     public Conversation() {
     }
 
@@ -76,5 +79,13 @@ public class Conversation {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public int getDisappearingSeconds() {
+        return disappearingSeconds;
+    }
+
+    public void setDisappearingSeconds(int disappearingSeconds) {
+        this.disappearingSeconds = disappearingSeconds;
     }
 }

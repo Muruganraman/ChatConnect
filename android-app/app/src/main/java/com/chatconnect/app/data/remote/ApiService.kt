@@ -88,6 +88,12 @@ interface ApiService {
     @GET("api/conversations/{id}")
     suspend fun getConversation(@Path("id") conversationId: Long): Response<ApiEnvelope<ConversationDto>>
 
+    @retrofit2.http.PUT("api/conversations/{id}/disappearing")
+    suspend fun setDisappearingTimer(
+        @Path("id") conversationId: Long,
+        @Query("seconds") seconds: Int
+    ): Response<ApiEnvelope<ConversationDto>>
+
     // Messages
     @GET("api/conversations/{id}/messages")
     suspend fun getMessages(
@@ -130,6 +136,9 @@ interface ApiService {
 
     @POST("api/messages/{id}/star")
     suspend fun starMessage(@Path("id") messageId: Long): Response<ApiEnvelope<Map<String, Boolean>>>
+
+    @POST("api/messages/{id}/open-once")
+    suspend fun openViewOnce(@Path("id") messageId: Long): Response<ApiEnvelope<MessageDto>>
 
     @GET("api/messages/starred")
     suspend fun getStarredMessages(): Response<ApiEnvelope<List<MessageDto>>>

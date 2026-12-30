@@ -55,7 +55,8 @@ data class ConversationDto(
     val unreadCount: Long = 0,
     val blockedByMe: Boolean = false,
     val blockedByOther: Boolean = false,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    val disappearingSeconds: Int = 0
 )
 
 enum class MessageType {
@@ -66,7 +67,11 @@ enum class MessageType {
     @SerializedName("VIDEO")
     VIDEO,
     @SerializedName("AUDIO")
-    AUDIO
+    AUDIO,
+    @SerializedName("DOCUMENT")
+    DOCUMENT,
+    @SerializedName("LOCATION")
+    LOCATION
 }
 
 enum class MessageStatus {
@@ -95,7 +100,10 @@ data class MessageDto(
     val editedAt: String? = null,
     val pinned: Boolean = false,
     val reactions: String? = null,
-    val starred: Boolean = false
+    val starred: Boolean = false,
+    val viewOnce: Boolean = false,
+    val viewOnceOpened: Boolean = false,
+    val expiresAt: String? = null
 )
 
 data class MessagePageDto(
@@ -114,7 +122,8 @@ data class SendMessageRequest(
     val mediaUrl: String? = null,
     val mediaPublicId: String? = null,
     val replyToMessageId: Long? = null,
-    val replyPreview: String? = null
+    val replyPreview: String? = null,
+    val viewOnce: Boolean? = null
 )
 
 data class MediaUploadDto(
@@ -164,7 +173,8 @@ data class WsInboundFrame(
     val sdpMLineIndex: Int? = null,
     val callerName: String? = null,
     val replyToMessageId: Long? = null,
-    val replyPreview: String? = null
+    val replyPreview: String? = null,
+    val viewOnce: Boolean? = null
 )
 
 data class CallSignalDto(

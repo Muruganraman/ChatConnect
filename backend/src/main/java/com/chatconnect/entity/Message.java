@@ -72,6 +72,15 @@ public class Message {
     @Column(name = "reactions", length = 1000)
     private String reactions;
 
+    @Column(name = "view_once", nullable = false)
+    private boolean viewOnce = false;
+
+    @Column(name = "view_once_opened", nullable = false)
+    private boolean viewOnceOpened = false;
+
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -192,4 +201,13 @@ public class Message {
 
     public String getReactions() { return reactions; }
     public void setReactions(String reactions) { this.reactions = reactions; }
+
+    public boolean isViewOnce() { return viewOnce; }
+    public void setViewOnce(boolean viewOnce) { this.viewOnce = viewOnce; }
+
+    public boolean isViewOnceOpened() { return viewOnceOpened; }
+    public void setViewOnceOpened(boolean viewOnceOpened) { this.viewOnceOpened = viewOnceOpened; }
+
+    public Instant getExpiresAt() { return expiresAt; }
+    public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }
 }

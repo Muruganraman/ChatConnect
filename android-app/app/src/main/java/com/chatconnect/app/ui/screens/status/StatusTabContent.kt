@@ -744,37 +744,59 @@ private fun StoryReelViewerDialog(
                     }
                 }
             } else {
-                Row(
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
-                        value = replyText,
-                        onValueChange = { if (it.length <= 500) replyText = it },
-                        placeholder = { Text("Reply to status...", color = Color.White.copy(alpha = 0.75f)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        enabled = replyText.isNotBlank(),
-                        onClick = {
-                            onReplyToStatus(status, replyText.trim())
-                            replyText = ""
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF059669))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        Icon(Icons.Rounded.Send, contentDescription = "Send status reply", tint = Color.White)
+                        listOf("❤️", "😂", "👍", "🔥", "👏").forEach { emoji ->
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.45f),
+                                modifier = Modifier.clickable {
+                                    onReplyToStatus(status, emoji)
+                                    onDismiss()
+                                }
+                            ) {
+                                Text(emoji, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = replyText,
+                            onValueChange = { if (it.length <= 500) replyText = it },
+                            placeholder = { Text("Reply to status...", color = Color.White.copy(alpha = 0.75f)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            enabled = replyText.isNotBlank(),
+                            onClick = {
+                                onReplyToStatus(status, replyText.trim())
+                                replyText = ""
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF059669))
+                        ) {
+                            Icon(Icons.Rounded.Send, contentDescription = "Send status reply", tint = Color.White)
+                        }
                     }
                 }
             }

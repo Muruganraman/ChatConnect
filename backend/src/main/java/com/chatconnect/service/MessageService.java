@@ -77,6 +77,7 @@ public class MessageService {
         Page<Message> result = messageRepository.findByConversationIdOrderByNewestForUser(
                 conversationId,
                 currentUserId,
+                Instant.now(),
                 PageRequest.of(safePage, safeSize)
         );
         List<Long> msgIds = result.getContent().stream().map(Message::getId).toList();
@@ -106,23 +107,32 @@ public class MessageService {
     public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent,
                                        String clientMessageId, MessageType rawType,
                                        String rawMediaUrl, String rawMediaPublicId) {
-        return sendMessage(conversationId, senderId, rawContent, clientMessageId, rawType, rawMediaUrl, rawMediaPublicId, null, null);
+        return sendMessage(conversationId, senderId, rawContent, clientMessageId, rawType, rawMediaUrl, rawMediaPublicId, null, null, false);
+    }
+
+    @Transactional
+    public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent,
+                                       String clientMessageId, MessageType rawType,
+                                       String rawMediaUrl, String rawMediaPublicId,
+                                       Long replyToMessageId, String rawReplyPreview) {
+        return sendMessage(conversationId, senderId, rawContent, clientMessageId, rawType, rawMediaUrl, rawMediaPublicId, replyToMessageId, rawReplyPreview, false);
     }
 
     /**
-     * Persists a text, photo, video, or voice note message after enforcing participant membership and block checks,
+     * Persists a text, photo, video, voice note, document, or location message after enforcing participant membership and block checks,
      * then dispatches strictly to the two participants' active WebSocket sessions.
      */
     @Transactional
     public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent,
                                        String clientMessageId, MessageType rawType,
                                        String rawMediaUrl, String rawMediaPublicId,
-                                       Long replyToMessageId, String rawReplyPreview) {
+                                       Long replyToMessageId, String rawReplyPreview,
+                                       Boolean rawViewOnce) {
         MessageType type = rawType == null ? MessageType.TEXT : rawType;
         String mediaUrl = rawMediaUrl == null ? null : rawMediaUrl.trim();
         String mediaPublicId = rawMediaPublicId == null ? null : rawMediaPublicId.trim();
         String content;
-        if (type == MessageType.TEXT) {
+        if (type == MessageType.TEXT || type == MessageType.LOCATION) {
             content = validateAndNormalizeContent(rawContent);
             mediaUrl = null;
             mediaPublicId = null;
@@ -139,6 +149,7 @@ public class MessageService {
                         case IMAGE -> "Photo";
                         case VIDEO -> "Video";
                         case AUDIO -> "Voice message";
+                        case DOCUMENT -> "Document";
                         default -> "Message";
                     }
                     : trimmedCaption;
@@ -164,6 +175,12 @@ public class MessageService {
         }
 
         Message message = new Message(conversation, sender, content, type, mediaUrl, mediaPublicId);
+        if (Boolean.TRUE.equals(rawViewOnce) && (type == MessageType.IMAGE || type == MessageType.VIDEO)) {
+            message.setViewOnce(true);
+        }
+        if (conversation.getDisappearingSeconds() > 0) {
+            message.setExpiresAt(Instant.now().plusSeconds(conversation.getDisappearingSeconds()));
+        }
         if (replyToMessageId != null && replyToMessageId > 0) {
             message.setReplyToMessageId(replyToMessageId);
             String preview = rawReplyPreview == null ? "" : rawReplyPreview.trim();
@@ -359,6 +376,27 @@ public class MessageService {
         User user = userRepository.getReferenceById(currentUserId);
         starredMessageRepository.save(new StarredMessage(message, user));
         return true;
+    }
+
+    @Transactional
+    public MessageResponse markViewOnceOpened(Long messageId, Long currentUserId) {
+        Message message = messageRepository.findByIdWithSenderAndConversation(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+        Long conversationId = message.getConversation().getId();
+        Long peerId = conversationService.assertParticipantAndGetPeerId(conversationId, currentUserId);
+        if (!message.isViewOnce()) {
+            return MessageResponse.from(message);
+        }
+        if (!message.isViewOnceOpened() && !message.getSender().getId().equals(currentUserId)) {
+            message.setViewOnceOpened(true);
+            message.setMediaUrl(null);
+            message.setContent("Opened");
+            message = messageRepository.save(message);
+            MessageResponse response = MessageResponse.from(message);
+            eventPublisher.sendToUsers(List.of(currentUserId, peerId), WsOutboundEvent.of(WsEventType.MESSAGE_UPDATED, response));
+            return response;
+        }
+        return MessageResponse.from(message);
     }
 
     @Transactional(readOnly = true)

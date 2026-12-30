@@ -54,6 +54,7 @@ import com.chatconnect.app.ui.screens.profile.UserProfileScreen
 import com.chatconnect.app.ui.screens.search.SearchUsersScreen
 import com.chatconnect.app.ui.screens.settings.SettingsScreen
 import com.chatconnect.app.ui.screens.splash.SplashScreen
+import com.chatconnect.app.ui.screens.starred.StarredMessagesScreen
 import kotlinx.coroutines.launch
 
 private data class PendingCallRequest(
@@ -254,6 +255,7 @@ fun ChatConnectNavHost(
                 session = session,
                 onNavigateBack = { navController.popBackStack() },
                 onOpenBlockedUsers = { navController.navigate(Routes.BLOCKED_USERS) },
+                onOpenStarredMessages = { navController.navigate(Routes.STARRED_MESSAGES) },
                 onLoggedOut = {
                     scope.launch { app.localCacheManager.clearAll() }
                     navController.navigate(Routes.LOGIN) {
@@ -267,6 +269,16 @@ fun ChatConnectNavHost(
             BlockedUsersScreen(
                 app = app,
                 onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.STARRED_MESSAGES) {
+            StarredMessagesScreen(
+                app = app,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenChat = { conversationId ->
+                    navController.navigate(Routes.chat(conversationId))
+                }
             )
         }
         }

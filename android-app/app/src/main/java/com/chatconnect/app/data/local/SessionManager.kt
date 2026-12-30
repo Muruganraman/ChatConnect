@@ -27,7 +27,18 @@ enum class ChatWallpaper(val label: String, val hexDark: Long, val hexLight: Lon
     DEFAULT("Default", 0xFF0B0F19, 0xFFF4F7F6),
     EMERALD("Emerald", 0xFF062C22, 0xFFECFDF5),
     MIDNIGHT("Midnight", 0xFF0F172A, 0xFFEFF6FF),
+    OCEAN("Ocean", 0xFF082F49, 0xFFE0F2FE),
+    ROSE("Rose", 0xFF311022, 0xFFFFF1F2),
     SLATE("Obsidian", 0xFF111827, 0xFFF1F5F9)
+}
+
+enum class ChatBubbleColor(val label: String, val hexDark: Long, val hexLight: Long) {
+    EMERALD("Emerald", 0xFF059669, 0xFF047857),
+    OCEAN("Blue", 0xFF0284C7, 0xFF0369A1),
+    VIOLET("Violet", 0xFF7C3AED, 0xFF6D28D9),
+    ROSE("Rose", 0xFFE11D48, 0xFFBE123C),
+    TEAL("Teal", 0xFF0D9488, 0xFF0F766E),
+    SLATE("Slate", 0xFF475569, 0xFF334155)
 }
 
 data class SessionState(
@@ -41,6 +52,8 @@ data class SessionState(
     val serverBaseUrl: String = BuildConfig.DEFAULT_BASE_URL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val wallpaper: ChatWallpaper = ChatWallpaper.DEFAULT,
+    val customWallpaperPath: String? = null,
+    val bubbleColor: ChatBubbleColor = ChatBubbleColor.EMERALD,
     val appLockPin: String? = null
 ) {
     val isAuthenticated: Boolean
@@ -60,6 +73,8 @@ class SessionManager(private val context: Context) {
         val AVATAR_URL = stringPreferencesKey("avatar_url")
         val BIO = stringPreferencesKey("bio")
         val WALLPAPER = stringPreferencesKey("chat_wallpaper")
+        val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
+        val BUBBLE_COLOR = stringPreferencesKey("chat_bubble_color")
         val APP_LOCK_PIN = stringPreferencesKey("app_lock_pin")
     }
 
@@ -79,6 +94,9 @@ class SessionManager(private val context: Context) {
         val wallpaper = prefs[Keys.WALLPAPER]?.let { name ->
             runCatching { ChatWallpaper.valueOf(name) }.getOrNull()
         } ?: ChatWallpaper.DEFAULT
+        val bubbleColor = prefs[Keys.BUBBLE_COLOR]?.let { name ->
+            runCatching { ChatBubbleColor.valueOf(name) }.getOrNull()
+        } ?: ChatBubbleColor.EMERALD
 
         cachedToken = token
         cachedBaseUrl = baseUrl
@@ -94,6 +112,8 @@ class SessionManager(private val context: Context) {
             serverBaseUrl = baseUrl,
             themeMode = theme,
             wallpaper = wallpaper,
+            customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH],
+            bubbleColor = bubbleColor,
             appLockPin = prefs[Keys.APP_LOCK_PIN]?.takeIf { it.length == 4 }
         )
     }
@@ -157,6 +177,20 @@ class SessionManager(private val context: Context) {
     suspend fun setWallpaper(wallpaper: ChatWallpaper) {
         context.chatConnectDataStore.edit { prefs ->
             prefs[Keys.WALLPAPER] = wallpaper.name
+            prefs.remove(Keys.CUSTOM_WALLPAPER_PATH)
+        }
+    }
+
+    suspend fun setCustomWallpaperPath(path: String?) {
+        context.chatConnectDataStore.edit { prefs ->
+            if (path.isNullOrBlank()) prefs.remove(Keys.CUSTOM_WALLPAPER_PATH)
+            else prefs[Keys.CUSTOM_WALLPAPER_PATH] = path
+        }
+    }
+
+    suspend fun setBubbleColor(color: ChatBubbleColor) {
+        context.chatConnectDataStore.edit { prefs ->
+            prefs[Keys.BUBBLE_COLOR] = color.name
         }
     }
 
