@@ -188,7 +188,9 @@ public class ConversationService {
                 hidePresence ? null : peer.getLastSeen(),
                 peer.getCreatedAt(),
                 blockedByMe,
-                blockedByOther
+                blockedByOther,
+                peer.getAvatarUrl(),
+                peer.getBio()
         );
 
         MessageResponse lastMessage = messageRepository

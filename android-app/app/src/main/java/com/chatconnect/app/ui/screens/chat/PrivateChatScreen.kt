@@ -3,10 +3,13 @@ package com.chatconnect.app.ui.screens.chat
 import android.net.Uri
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -33,9 +37,18 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Reply
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -55,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,11 +79,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chatconnect.app.ChatConnectApp
+import com.chatconnect.app.data.local.ChatWallpaper
 import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.MessageDto
 import com.chatconnect.app.data.model.MessageStatus
@@ -101,8 +120,12 @@ fun PrivateChatScreen(
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val clipboardManager = LocalClipboardManager.current
+    val sessionState by app.sessionManager.sessionFlow.collectAsState(initial = com.chatconnect.app.data.local.SessionState())
     val connectionState by app.webSocketClient.connectionState.collectAsState()
     val listState = rememberLazyListState()
+    val isDark = isSystemInDarkTheme()
+    val chatBgColor = if (isDark) Color(sessionState.wallpaper.hexDark) else Color(sessionState.wallpaper.hexLight)
 
     var conversation by remember { mutableStateOf<ConversationDto?>(null) }
     var messages by remember { mutableStateOf<List<MessageDto>>(emptyList()) } // newest first for reverseLayout
@@ -121,8 +144,125 @@ fun PrivateChatScreen(
     var viewerVideoUrl by remember { mutableStateOf<String?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var messageToDelete by remember { mutableStateOf<MessageDto?>(null) }
+    var editingMessage by remember { mutableStateOf<MessageDto?>(null) }
+    var replyingToMessage by remember { mutableStateOf<MessageDto?>(null) }
+    var searchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var showBlockDialog by remember { mutableStateOf(false) }
+    var isRecordingAudio by remember { mutableStateOf(false) }
+    var mediaRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var audioFile by remember { mutableStateOf<File?>(null) }
     var pendingCallType by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                mediaRecorder?.stop()
+                mediaRecorder?.release()
+            }
+            mediaRecorder = null
+        }
+    }
+
+    fun startVoiceRecording() {
+        val outFile = File(context.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
+        audioFile = outFile
+        runCatching {
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            recorder.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioEncodingBitRate(64000)
+                setAudioSamplingRate(22050)
+                setOutputFile(outFile.absolutePath)
+                prepare()
+                start()
+            }
+            mediaRecorder = recorder
+            isRecordingAudio = true
+        }.onFailure {
+            scope.launch { snackbarHostState.showSnackbar("Could not start voice recording.") }
+        }
+    }
+
+    fun stopAndSendVoiceNote() {
+        val recorder = mediaRecorder
+        val file = audioFile
+        mediaRecorder = null
+        isRecordingAudio = false
+        runCatching {
+            recorder?.stop()
+            recorder?.release()
+        }
+        if (file == null || !file.exists() || file.length() < 512L) {
+            scope.launch { snackbarHostState.showSnackbar("Voice note too short.") }
+            return
+        }
+        scope.launch {
+            isUploadingMedia = true
+            when (val upload = app.chatRepository.uploadAudioFile(file)) {
+                is ResultState.Success -> {
+                    val info = upload.data
+                    val clientId = UUID.randomUUID().toString()
+                    val optimistic = MessageDto(
+                        id = -System.nanoTime(),
+                        conversationId = conversationId,
+                        senderId = currentUserId,
+                        content = "Voice message",
+                        messageType = MessageType.AUDIO,
+                        mediaUrl = info.url,
+                        status = MessageStatus.SENT,
+                        createdAt = Instant.now().toString(),
+                        isPendingLocal = true,
+                        clientMessageId = clientId
+                    )
+                    messages = listOf(optimistic) + messages
+                    val sentWs = app.webSocketClient.sendChatMessage(
+                        conversationId = conversationId,
+                        content = "Voice message",
+                        clientMessageId = clientId,
+                        messageType = MessageType.AUDIO,
+                        mediaUrl = info.url,
+                        mediaPublicId = info.publicId
+                    )
+                    if (!sentWs) {
+                        when (val res = app.chatRepository.sendMessageRest(
+                            conversationId, "Voice message", clientId, MessageType.AUDIO, info.url, info.publicId
+                        )) {
+                            is ResultState.Success -> {
+                                messages = messages.map {
+                                    if (it.clientMessageId == clientId) res.data else it
+                                }.distinctBy { if (it.isPendingLocal) it.clientMessageId else it.id }
+                                app.localCacheManager.saveMessages(conversationId, messages)
+                            }
+                            is ResultState.Error -> {
+                                messages = messages.filterNot { it.clientMessageId == clientId }
+                                snackbarHostState.showSnackbar(res.message)
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                is ResultState.Error -> snackbarHostState.showSnackbar(upload.message)
+                else -> Unit
+            }
+            runCatching { file.delete() }
+            isUploadingMedia = false
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceRecording()
+        else scope.launch { snackbarHostState.showSnackbar("Microphone permission required for voice notes.") }
+    }
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -311,6 +451,8 @@ fun PrivateChatScreen(
         }
 
         val clientId = UUID.randomUUID().toString()
+        val replyTarget = replyingToMessage
+        val replyPreviewText = replyTarget?.content?.take(120)
         val optimistic = MessageDto(
             id = -System.nanoTime(),
             conversationId = conversationId,
@@ -319,16 +461,25 @@ fun PrivateChatScreen(
             status = MessageStatus.SENT,
             createdAt = Instant.now().toString(),
             isPendingLocal = true,
-            clientMessageId = clientId
+            clientMessageId = clientId,
+            replyToMessageId = replyTarget?.id,
+            replyPreview = replyPreviewText
         )
         messages = listOf(optimistic) + messages
         inputText = ""
+        replyingToMessage = null
         if (sentTypingActive) {
             sentTypingActive = false
             app.webSocketClient.sendTyping(conversationId, false)
         }
 
-        val sentOverWs = app.webSocketClient.sendChatMessage(conversationId, content, clientId)
+        val sentOverWs = app.webSocketClient.sendChatMessage(
+            conversationId = conversationId,
+            content = content,
+            clientMessageId = clientId,
+            replyToMessageId = replyTarget?.id,
+            replyPreview = replyPreviewText
+        )
         scope.launch {
             if (sentOverWs) {
                 // Guard against half-open/stale WebSocket: fallback to REST if ACK doesn't arrive within 3.5s.
@@ -337,7 +488,13 @@ fun PrivateChatScreen(
                 if (!stillPending) return@launch
                 app.webSocketClient.reconnectNow()
             }
-            when (val result = app.chatRepository.sendMessageRest(conversationId, content, clientId)) {
+            when (val result = app.chatRepository.sendMessageRest(
+                conversationId = conversationId,
+                content = content,
+                clientMessageId = clientId,
+                replyToMessageId = replyTarget?.id,
+                replyPreview = replyPreviewText
+            )) {
                 is ResultState.Success -> {
                     val serverMsg = result.data
                     messages = messages.map {
@@ -428,6 +585,15 @@ fun PrivateChatScreen(
                         app.localCacheManager.saveMessages(conversationId, messages)
                     }
                 }
+                is WsEvent.MessageUpdated -> {
+                    val updated = event.message
+                    if (updated.conversationId == conversationId) {
+                        messages = messages.map {
+                            if (it.id == updated.id) updated.copy(starred = it.starred) else it
+                        }
+                        app.localCacheManager.saveMessages(conversationId, messages)
+                    }
+                }
                 is WsEvent.MessageDeleted -> {
                     if (event.payload.conversationId == conversationId) {
                         messages = messages.filterNot { it.id == event.payload.messageId }
@@ -503,7 +669,8 @@ fun PrivateChatScreen(
                                 username = peer.username,
                                 online = peer.online,
                                 showOnlineIndicator = !isBlocked,
-                                size = 38.dp
+                                size = 38.dp,
+                                avatarUrl = peer.avatarUrl
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
@@ -567,6 +734,15 @@ fun PrivateChatScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Search in Chat") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        searchActive = !searchActive
+                                        if (!searchActive) searchQuery = ""
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text(if (blockedByMe) "Unblock User" else "Block User") },
                                     leadingIcon = { Icon(Icons.Rounded.Block, null) },
                                     onClick = {
@@ -584,10 +760,57 @@ fun PrivateChatScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(chatBgColor)
                 .padding(padding)
                 .imePadding()
                 .navigationBarsPadding()
         ) {
+            if (searchActive) {
+                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search messages...") },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { searchActive = false; searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close search")
+                        }
+                    }
+                }
+            }
+
+            val pinnedMessage = messages.firstOrNull { it.pinned }
+            if (pinnedMessage != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.PushPin, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = pinnedMessage.content,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
             if (connectionState == WsConnectionState.RECONNECTING) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -610,14 +833,17 @@ fun PrivateChatScreen(
                         title = "Private conversation",
                         subtitle = "Only you and ${peer?.username ?: "this user"} can view messages in this chat."
                     )
-                    else -> LazyColumn(
+                    else -> {
+                        val visibleMessages = if (searchQuery.isBlank()) messages
+                        else messages.filter { it.content.contains(searchQuery, ignoreCase = true) }
+                        LazyColumn(
                         state = listState,
                         reverseLayout = true,
                         contentPadding = PaddingValues(vertical = 10.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(
-                            items = messages,
+                            items = visibleMessages,
                             key = { if (it.isPendingLocal) "tmp_${it.clientMessageId}" else "msg_${it.id}" }
                         ) { msg ->
                             MessageBubble(
@@ -628,7 +854,7 @@ fun PrivateChatScreen(
                                 onOpenVideo = { viewerVideoUrl = it }
                             )
                         }
-                        if (hasMore) {
+                        if (hasMore && searchQuery.isBlank()) {
                             item(key = "load_older") {
                                 Box(
                                     modifier = Modifier
@@ -645,6 +871,7 @@ fun PrivateChatScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -686,6 +913,33 @@ fun PrivateChatScreen(
                         if (isUploadingMedia) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
+                        replyingToMessage?.let { target ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(24.dp)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Replying: ${target.content}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { replyingToMessage = null }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Close, "Cancel reply", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -723,17 +977,34 @@ fun PrivateChatScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceVariant
+                                        if (isRecordingAudio) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.primary
                                     )
-                                    .clickable(enabled = inputText.isNotBlank()) { sendMessage() },
+                                    .clickable(enabled = !isUploadingMedia) {
+                                        when {
+                                            isRecordingAudio -> stopAndSendVoiceNote()
+                                            inputText.isNotBlank() -> sendMessage()
+                                            else -> {
+                                                val granted = ContextCompat.checkSelfPermission(
+                                                    context, Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (granted) startVoiceRecording()
+                                                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        }
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Send message",
-                                    tint = if (inputText.isNotBlank()) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    imageVector = when {
+                                        isRecordingAudio -> Icons.Rounded.Stop
+                                        inputText.isNotBlank() -> Icons.AutoMirrored.Rounded.Send
+                                        else -> Icons.Rounded.Mic
+                                    },
+                                    contentDescription = if (isRecordingAudio) "Stop and send voice note"
+                                    else if (inputText.isNotBlank()) "Send message"
+                                    else "Record voice note",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -744,19 +1015,117 @@ fun PrivateChatScreen(
         }
     }
 
-    // Delete Message Dialog (Delete for Me / Delete for Everyone)
+    // Rich Message Actions Dialog (Reactions, Reply, Copy, Edit, Pin, Star, Delete for Me/Everyone)
     messageToDelete?.let { target ->
         val isOwnMessage = target.senderId == currentUserId
+        val reactionChoices = listOf("❤️", "😂", "👍", "😮", "😢", "🙏")
         AlertDialog(
             onDismissRequest = { messageToDelete = null },
-            title = { Text("Delete message?") },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    reactionChoices.forEach { emoji ->
+                        Text(
+                            text = emoji,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier
+                                .clickable {
+                                    messageToDelete = null
+                                    scope.launch {
+                                        when (val res = app.chatRepository.reactMessage(target.id, emoji)) {
+                                            is ResultState.Success -> {
+                                                messages = messages.map {
+                                                    if (it.id == target.id) res.data.copy(starred = it.starred) else it
+                                                }
+                                                app.localCacheManager.saveMessages(conversationId, messages)
+                                            }
+                                            is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                                            else -> Unit
+                                        }
+                                    }
+                                }
+                                .padding(4.dp)
+                        )
+                    }
+                }
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (isOwnMessage) "Choose whether to remove this message just for you or for both participants."
-                        else "This message will be removed only from your chat."
-                    )
-                    Spacer(modifier = Modifier.size(4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = { messageToDelete = null; replyingToMessage = target },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Reply, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Reply")
+                    }
+                    TextButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(target.content))
+                            messageToDelete = null
+                            scope.launch { snackbarHostState.showSnackbar("Copied!") }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Copy")
+                    }
+                    TextButton(
+                        onClick = {
+                            messageToDelete = null
+                            scope.launch {
+                                when (val res = app.chatRepository.starMessage(target.id)) {
+                                    is ResultState.Success -> {
+                                        messages = messages.map {
+                                            if (it.id == target.id) it.copy(starred = res.data) else it
+                                        }
+                                        snackbarHostState.showSnackbar(if (res.data) "Starred!" else "Unstarred")
+                                    }
+                                    is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Star, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (target.starred) "Unstar" else "Star")
+                    }
+                    TextButton(
+                        onClick = {
+                            messageToDelete = null
+                            scope.launch {
+                                when (val res = app.chatRepository.pinMessage(target.id)) {
+                                    is ResultState.Success -> {
+                                        messages = messages.map {
+                                            if (it.id == target.id) res.data.copy(starred = it.starred) else it
+                                        }
+                                    }
+                                    is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.PushPin, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (target.pinned) "Unpin" else "Pin")
+                    }
+                    if (isOwnMessage && target.messageType == MessageType.TEXT) {
+                        TextButton(
+                            onClick = { messageToDelete = null; editingMessage = target },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Edit")
+                        }
+                    }
                     if (isOwnMessage) {
                         TextButton(
                             onClick = {
@@ -774,11 +1143,7 @@ fun PrivateChatScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                "Delete for everyone",
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Text("Delete for everyone", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     TextButton(
@@ -804,6 +1169,45 @@ fun PrivateChatScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { messageToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    editingMessage?.let { target ->
+        var editText by remember(target.id) { mutableStateOf(target.content) }
+        AlertDialog(
+            onDismissRequest = { editingMessage = null },
+            title = { Text("Edit Message") },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { if (it.length <= 4000) editText = it },
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = editText.isNotBlank(),
+                    onClick = {
+                        editingMessage = null
+                        scope.launch {
+                            when (val res = app.chatRepository.editMessage(target.id, editText)) {
+                                is ResultState.Success -> {
+                                    messages = messages.map {
+                                        if (it.id == target.id) res.data.copy(starred = it.starred) else it
+                                    }
+                                    app.localCacheManager.saveMessages(conversationId, messages)
+                                }
+                                is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                                else -> Unit
+                            }
+                        }
+                    }
+                ) { Text("Save", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMessage = null }) { Text("Cancel") }
             }
         )
     }

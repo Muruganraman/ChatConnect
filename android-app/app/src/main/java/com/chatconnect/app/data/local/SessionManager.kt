@@ -23,14 +23,25 @@ enum class ThemeMode {
     DARK
 }
 
+enum class ChatWallpaper(val label: String, val hexDark: Long, val hexLight: Long) {
+    DEFAULT("Default", 0xFF0B0F19, 0xFFF4F7F6),
+    EMERALD("Emerald", 0xFF062C22, 0xFFECFDF5),
+    MIDNIGHT("Midnight", 0xFF0F172A, 0xFFEFF6FF),
+    SLATE("Obsidian", 0xFF111827, 0xFFF1F5F9)
+}
+
 data class SessionState(
     val token: String? = null,
     val userId: Long? = null,
     val username: String = "",
     val email: String = "",
     val mobileNumber: String = "",
+    val avatarUrl: String? = null,
+    val bio: String? = null,
     val serverBaseUrl: String = BuildConfig.DEFAULT_BASE_URL,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val wallpaper: ChatWallpaper = ChatWallpaper.DEFAULT,
+    val appLockPin: String? = null
 ) {
     val isAuthenticated: Boolean
         get() = !token.isNullOrBlank() && userId != null
@@ -46,6 +57,10 @@ class SessionManager(private val context: Context) {
         val MOBILE = stringPreferencesKey("mobile_number")
         val SERVER_URL = stringPreferencesKey("server_base_url")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val AVATAR_URL = stringPreferencesKey("avatar_url")
+        val BIO = stringPreferencesKey("bio")
+        val WALLPAPER = stringPreferencesKey("chat_wallpaper")
+        val APP_LOCK_PIN = stringPreferencesKey("app_lock_pin")
     }
 
     @Volatile
@@ -61,6 +76,9 @@ class SessionManager(private val context: Context) {
         val theme = prefs[Keys.THEME_MODE]?.let { name ->
             runCatching { ThemeMode.valueOf(name) }.getOrNull()
         } ?: ThemeMode.SYSTEM
+        val wallpaper = prefs[Keys.WALLPAPER]?.let { name ->
+            runCatching { ChatWallpaper.valueOf(name) }.getOrNull()
+        } ?: ChatWallpaper.DEFAULT
 
         cachedToken = token
         cachedBaseUrl = baseUrl
@@ -71,8 +89,12 @@ class SessionManager(private val context: Context) {
             username = prefs[Keys.USERNAME].orEmpty(),
             email = prefs[Keys.EMAIL].orEmpty(),
             mobileNumber = prefs[Keys.MOBILE].orEmpty(),
+            avatarUrl = prefs[Keys.AVATAR_URL],
+            bio = prefs[Keys.BIO],
             serverBaseUrl = baseUrl,
-            themeMode = theme
+            themeMode = theme,
+            wallpaper = wallpaper,
+            appLockPin = prefs[Keys.APP_LOCK_PIN]?.takeIf { it.length == 4 }
         )
     }
 
@@ -91,6 +113,8 @@ class SessionManager(private val context: Context) {
             prefs[Keys.USERNAME] = user.username
             prefs[Keys.EMAIL] = user.email.orEmpty()
             prefs[Keys.MOBILE] = user.mobileNumber
+            if (user.avatarUrl != null) prefs[Keys.AVATAR_URL] = user.avatarUrl else prefs.remove(Keys.AVATAR_URL)
+            if (user.bio != null) prefs[Keys.BIO] = user.bio else prefs.remove(Keys.BIO)
         }
     }
 
@@ -100,6 +124,8 @@ class SessionManager(private val context: Context) {
             prefs[Keys.USERNAME] = user.username
             prefs[Keys.EMAIL] = user.email.orEmpty()
             prefs[Keys.MOBILE] = user.mobileNumber
+            if (user.avatarUrl != null) prefs[Keys.AVATAR_URL] = user.avatarUrl else prefs.remove(Keys.AVATAR_URL)
+            if (user.bio != null) prefs[Keys.BIO] = user.bio else prefs.remove(Keys.BIO)
         }
     }
 
@@ -125,6 +151,19 @@ class SessionManager(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         context.chatConnectDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setWallpaper(wallpaper: ChatWallpaper) {
+        context.chatConnectDataStore.edit { prefs ->
+            prefs[Keys.WALLPAPER] = wallpaper.name
+        }
+    }
+
+    suspend fun setAppLockPin(pin: String?) {
+        context.chatConnectDataStore.edit { prefs ->
+            if (pin.isNullOrBlank()) prefs.remove(Keys.APP_LOCK_PIN)
+            else prefs[Keys.APP_LOCK_PIN] = pin.trim()
         }
     }
 }

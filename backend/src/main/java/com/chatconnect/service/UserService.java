@@ -8,6 +8,7 @@ import com.chatconnect.exception.ConflictException;
 import com.chatconnect.exception.ResourceNotFoundException;
 import com.chatconnect.repository.BlockedUserRepository;
 import com.chatconnect.repository.UserRepository;
+import com.chatconnect.websocket.WebSocketSessionRegistry;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,15 +21,18 @@ public class UserService {
     private final BlockedUserRepository blockedUserRepository;
     private final PresenceService presenceService;
     private final OtpService otpService;
+    private final WebSocketSessionRegistry sessionRegistry;
 
     public UserService(UserRepository userRepository,
                        BlockedUserRepository blockedUserRepository,
                        PresenceService presenceService,
-                       OtpService otpService) {
+                       OtpService otpService,
+                       WebSocketSessionRegistry sessionRegistry) {
         this.userRepository = userRepository;
         this.blockedUserRepository = blockedUserRepository;
         this.presenceService = presenceService;
         this.otpService = otpService;
+        this.sessionRegistry = sessionRegistry;
     }
 
     @Transactional(readOnly = true)
@@ -43,8 +47,36 @@ public class UserService {
                 user.getLastSeen(),
                 user.getCreatedAt(),
                 false,
-                false
+                false,
+                user.getAvatarUrl(),
+                user.getBio()
         );
+    }
+
+    @Transactional
+    public UserResponse updateProfile(Long currentUserId, String avatarUrl, String bio) {
+        User user = getUserEntity(currentUserId);
+        if (avatarUrl != null) {
+            String trimmed = avatarUrl.trim();
+            if (!trimmed.isEmpty() && !trimmed.startsWith("https://")) {
+                throw new BadRequestException("INVALID_AVATAR_URL", "Avatar URL must be HTTPS.");
+            }
+            user.setAvatarUrl(trimmed.isEmpty() ? null : trimmed);
+        }
+        if (bio != null) {
+            String trimmedBio = bio.trim();
+            user.setBio(trimmedBio.isEmpty() ? null : trimmedBio);
+        }
+        userRepository.save(user);
+        return getMe(currentUserId);
+    }
+
+    @Transactional
+    public void deleteAccount(Long currentUserId) {
+        User user = getUserEntity(currentUserId);
+        sessionRegistry.closeAllSessions(currentUserId);
+        presenceService.handleUserOffline(currentUserId);
+        userRepository.delete(user);
     }
 
     @Transactional(readOnly = true)
@@ -123,7 +155,9 @@ public class UserService {
                 hidePresence ? null : target.getLastSeen(),
                 target.getCreatedAt(),
                 blockedByMe,
-                blockedByOther
+                blockedByOther,
+                target.getAvatarUrl(),
+                target.getBio()
         );
     }
 }

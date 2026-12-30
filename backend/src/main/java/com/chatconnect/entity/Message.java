@@ -57,6 +57,21 @@ public class Message {
     @Column(nullable = false, length = 16)
     private MessageStatus status = MessageStatus.SENT;
 
+    @Column(name = "reply_to_message_id")
+    private Long replyToMessageId;
+
+    @Column(name = "reply_preview", length = 200)
+    private String replyPreview;
+
+    @Column(name = "edited_at")
+    private Instant editedAt;
+
+    @Column(name = "pinned", nullable = false)
+    private boolean pinned = false;
+
+    @Column(name = "reactions", length = 1000)
+    private String reactions;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -162,4 +177,19 @@ public class Message {
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
     }
+
+    public Long getReplyToMessageId() { return replyToMessageId; }
+    public void setReplyToMessageId(Long replyToMessageId) { this.replyToMessageId = replyToMessageId; }
+
+    public String getReplyPreview() { return replyPreview; }
+    public void setReplyPreview(String replyPreview) { this.replyPreview = replyPreview; }
+
+    public Instant getEditedAt() { return editedAt; }
+    public void setEditedAt(Instant editedAt) { this.editedAt = editedAt; }
+
+    public boolean isPinned() { return pinned; }
+    public void setPinned(boolean pinned) { this.pinned = pinned; }
+
+    public String getReactions() { return reactions; }
+    public void setReactions(String reactions) { this.reactions = reactions; }
 }

@@ -3,5 +3,6 @@ package com.chatconnect.entity;
 public enum MessageType {
     TEXT,
     IMAGE,
-    VIDEO
+    VIDEO,
+    AUDIO
 }

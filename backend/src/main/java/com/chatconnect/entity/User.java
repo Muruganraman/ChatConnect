@@ -47,6 +47,12 @@ public class User {
     @Column(name = "last_seen")
     private Instant lastSeen;
 
+    @Column(name = "avatar_url", length = 1024)
+    private String avatarUrl;
+
+    @Column(name = "bio", length = 200)
+    private String bio;
+
     public User() {
     }
 
@@ -130,5 +136,21 @@ public class User {
 
     public void setLastSeen(Instant lastSeen) {
         this.lastSeen = lastSeen;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    public void setBio(String bio) {
+        this.bio = bio;
     }
 }

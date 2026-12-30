@@ -6,6 +6,7 @@ import com.chatconnect.app.data.model.ChangePasswordRequest
 import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.CreateConversationRequest
 import com.chatconnect.app.data.model.CreateStatusRequest
+import com.chatconnect.app.data.model.EditMessageRequest
 import com.chatconnect.app.data.model.ForgotPasswordRequest
 import com.chatconnect.app.data.model.LoginRequest
 import com.chatconnect.app.data.model.MediaUploadDto
@@ -13,10 +14,12 @@ import com.chatconnect.app.data.model.MessageDto
 import com.chatconnect.app.data.model.MessagePageDto
 import com.chatconnect.app.data.model.MobileOtpRequest
 import com.chatconnect.app.data.model.MobileVerifyRequest
+import com.chatconnect.app.data.model.ReactMessageRequest
 import com.chatconnect.app.data.model.RegisterRequest
 import com.chatconnect.app.data.model.ResetPasswordRequest
 import com.chatconnect.app.data.model.SendMessageRequest
 import com.chatconnect.app.data.model.StatusDto
+import com.chatconnect.app.data.model.UpdateProfileRequest
 import com.chatconnect.app.data.model.UserDto
 import okhttp3.MultipartBody
 import retrofit2.Response
@@ -25,6 +28,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -59,6 +63,12 @@ interface ApiService {
 
     @POST("api/users/me/mobile/verify")
     suspend fun verifyMobileOtp(@Body request: MobileVerifyRequest): Response<ApiEnvelope<UserDto>>
+
+    @PUT("api/users/me/profile")
+    suspend fun updateProfile(@Body request: UpdateProfileRequest): Response<ApiEnvelope<UserDto>>
+
+    @DELETE("api/users/me")
+    suspend fun deleteAccount(): Response<ApiEnvelope<Unit>>
 
     @GET("api/users/search")
     suspend fun searchUsers(@Query("query") query: String): Response<ApiEnvelope<List<UserDto>>>
@@ -102,6 +112,27 @@ interface ApiService {
         @Path("id") messageId: Long,
         @Query("scope") scope: String = "everyone"
     ): Response<ApiEnvelope<Unit>>
+
+    @PUT("api/messages/{id}")
+    suspend fun editMessage(
+        @Path("id") messageId: Long,
+        @Body request: EditMessageRequest
+    ): Response<ApiEnvelope<MessageDto>>
+
+    @POST("api/messages/{id}/pin")
+    suspend fun pinMessage(@Path("id") messageId: Long): Response<ApiEnvelope<MessageDto>>
+
+    @POST("api/messages/{id}/react")
+    suspend fun reactMessage(
+        @Path("id") messageId: Long,
+        @Body request: ReactMessageRequest
+    ): Response<ApiEnvelope<MessageDto>>
+
+    @POST("api/messages/{id}/star")
+    suspend fun starMessage(@Path("id") messageId: Long): Response<ApiEnvelope<Map<String, Boolean>>>
+
+    @GET("api/messages/starred")
+    suspend fun getStarredMessages(): Response<ApiEnvelope<List<MessageDto>>>
 
     // Blocking
     @GET("api/users/blocked")

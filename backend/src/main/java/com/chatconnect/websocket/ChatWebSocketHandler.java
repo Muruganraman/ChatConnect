@@ -179,7 +179,9 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 inbound.clientMessageId(),
                 inbound.messageType(),
                 inbound.mediaUrl(),
-                inbound.mediaPublicId()
+                inbound.mediaPublicId(),
+                inbound.replyToMessageId(),
+                inbound.replyPreview()
         );
     }
 

@@ -1,6 +1,12 @@
 package com.chatconnect.app.ui.screens.profile
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +22,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -30,11 +40,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,11 +78,36 @@ fun UserProfileScreen(
     onOpenChat: (Long) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var user by remember { mutableStateOf<UserDto?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showBioDialog by remember { mutableStateOf(false) }
     val isMyProfile = targetUserId == null
+
+    val dpPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null || !isMyProfile) return@rememberLauncherForActivityResult
+        scope.launch {
+            snackbarHostState.showSnackbar("Uploading profile photo...")
+            when (val upload = app.chatRepository.uploadMedia(context, uri)) {
+                is ResultState.Success -> {
+                    when (val saved = app.authRepository.updateProfile(upload.data.url, user?.bio)) {
+                        is ResultState.Success -> {
+                            user = saved.data
+                            snackbarHostState.showSnackbar("Profile photo updated!")
+                        }
+                        is ResultState.Error -> snackbarHostState.showSnackbar(saved.message)
+                        else -> Unit
+                    }
+                }
+                is ResultState.Error -> snackbarHostState.showSnackbar(upload.message)
+                else -> Unit
+            }
+        }
+    }
 
     fun loadProfile() {
         scope.launch {
@@ -135,8 +173,22 @@ fun UserProfileScreen(
                         username = u.username,
                         online = u.online,
                         showOnlineIndicator = !isBlocked,
-                        size = 96.dp
+                        size = 96.dp,
+                        avatarUrl = u.avatarUrl,
+                        modifier = if (isMyProfile) Modifier.clickable {
+                            dpPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        } else Modifier
                     )
+                    if (isMyProfile) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(onClick = {
+                            dpPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }) {
+                            Icon(Icons.Rounded.CameraAlt, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Change Photo")
+                        }
+                    }
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = u.username,
@@ -163,6 +215,24 @@ fun UserProfileScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             ProfileInfoRow(Icons.Rounded.Person, "Username", u.username)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (isMyProfile) Modifier.clickable { showBioDialog = true } else Modifier),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    ProfileInfoRow(
+                                        Icons.Rounded.Info,
+                                        "About / Bio",
+                                        u.bio?.takeIf { it.isNotBlank() } ?: "Hey there! I am using Chellam."
+                                    )
+                                }
+                                if (isMyProfile) {
+                                    Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                             ProfileInfoRow(Icons.Rounded.Phone, "Mobile Number", u.mobileNumber)
                             if (!u.email.isNullOrBlank()) {
@@ -241,6 +311,41 @@ fun UserProfileScreen(
                 }
             }
         }
+    }
+
+    if (showBioDialog) {
+        var bioInput by remember(user?.bio) { mutableStateOf(user?.bio.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showBioDialog = false },
+            title = { Text("Edit About / Bio") },
+            text = {
+                OutlinedTextField(
+                    value = bioInput,
+                    onValueChange = { if (it.length <= 200) bioInput = it },
+                    placeholder = { Text("Write a short bio...") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBioDialog = false
+                    scope.launch {
+                        when (val res = app.authRepository.updateProfile(user?.avatarUrl, bioInput)) {
+                            is ResultState.Success -> {
+                                user = res.data
+                                snackbarHostState.showSnackbar("Bio updated!")
+                            }
+                            is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                            else -> Unit
+                        }
+                    }
+                }) { Text("Save", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBioDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

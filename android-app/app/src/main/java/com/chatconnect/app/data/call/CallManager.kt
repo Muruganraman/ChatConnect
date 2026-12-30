@@ -2,6 +2,12 @@ package com.chatconnect.app.data.call
 
 import android.content.Context
 import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import com.chatconnect.app.data.local.LocalCacheManager
 import com.chatconnect.app.data.model.CallLogEntry
 import com.chatconnect.app.data.model.CallSignalDto
@@ -90,6 +96,8 @@ class CallManager(
     private var pendingRemoteOfferSdp: String? = null
     private val pendingIceCandidates = mutableListOf<IceCandidate>()
     private var timerJob: Job? = null
+    private var ringtone: Ringtone? = null
+    private var vibrator: Vibrator? = null
     private var isOutgoingCall = false
     private var callConnectedOnce = false
 
@@ -190,6 +198,7 @@ class CallManager(
             return
         }
         val isVideo = state.callType == "VIDEO"
+        stopRinging()
         applyAudioRouting(speakerOn = isVideo)
         _callState.value = state.copy(phase = CallPhase.CONNECTED, statusHint = "Connecting...")
 
@@ -295,6 +304,7 @@ class CallManager(
                     conversationId = signal.conversationId,
                     callId = signal.callId.orEmpty()
                 )
+                startRinging()
             }
             "CALL_RINGING" -> {
                 if (_callState.value.phase == CallPhase.OUTGOING) {
@@ -486,7 +496,42 @@ class CallManager(
         _callState.value = ActiveCallUiState()
     }
 
+    private fun startRinging() {
+        stopRinging()
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            val r = RingtoneManager.getRingtone(context, uri)
+            ringtone = r
+            r?.play()
+        }
+        runCatching {
+            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            vibrator = vib
+            val pattern = longArrayOf(0, 600, 500)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(pattern, 0)
+            }
+        }
+    }
+
+    private fun stopRinging() {
+        runCatching { ringtone?.stop() }
+        ringtone = null
+        runCatching { vibrator?.cancel() }
+        vibrator = null
+    }
+
     private fun releaseResources() {
+        stopRinging()
         runCatching { videoCapturer?.stopCapture() }
         runCatching { videoCapturer?.dispose() }
         videoCapturer = null

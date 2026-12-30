@@ -12,9 +12,12 @@ public record SendMessageRequest(
         @Size(max = 1024, message = "mediaUrl must not exceed 1024 characters.")
         String mediaUrl,
         @Size(max = 255, message = "mediaPublicId must not exceed 255 characters.")
-        String mediaPublicId
+        String mediaPublicId,
+        Long replyToMessageId,
+        @Size(max = 200, message = "replyPreview must not exceed 200 characters.")
+        String replyPreview
 ) {
     public SendMessageRequest(String content, String clientMessageId) {
-        this(content, clientMessageId, MessageType.TEXT, null, null);
+        this(content, clientMessageId, MessageType.TEXT, null, null, null, null);
     }
 }

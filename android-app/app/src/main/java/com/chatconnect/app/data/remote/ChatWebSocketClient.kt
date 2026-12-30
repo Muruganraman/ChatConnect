@@ -46,6 +46,7 @@ sealed interface WsEvent {
     data object Connected : WsEvent
     data class NewMessage(val message: MessageDto) : WsEvent
     data class MessageAck(val message: MessageDto, val clientMessageId: String?) : WsEvent
+    data class MessageUpdated(val message: MessageDto) : WsEvent
     data class MessageDeleted(val payload: MessageDeletedDto) : WsEvent
     data class ReceiptUpdated(val payload: ReceiptUpdateDto) : WsEvent
     data class Typing(val payload: TypingDto) : WsEvent
@@ -199,7 +200,9 @@ class ChatWebSocketClient(
         clientMessageId: String,
         messageType: MessageType = MessageType.TEXT,
         mediaUrl: String? = null,
-        mediaPublicId: String? = null
+        mediaPublicId: String? = null,
+        replyToMessageId: Long? = null,
+        replyPreview: String? = null
     ): Boolean {
         return sendFrame(
             WsInboundFrame(
@@ -209,7 +212,9 @@ class ChatWebSocketClient(
                 clientMessageId = clientMessageId,
                 messageType = messageType,
                 mediaUrl = mediaUrl,
-                mediaPublicId = mediaPublicId
+                mediaPublicId = mediaPublicId,
+                replyToMessageId = replyToMessageId,
+                replyPreview = replyPreview
             )
         )
     }
@@ -288,6 +293,10 @@ class ChatWebSocketClient(
                 "MESSAGE_ACK" -> frame.payload?.let {
                     val msg = gson.fromJson(it, MessageDto::class.java)
                     _events.tryEmit(WsEvent.MessageAck(msg, frame.clientMessageId))
+                }
+                "MESSAGE_UPDATED" -> frame.payload?.let {
+                    val msg = gson.fromJson(it, MessageDto::class.java)
+                    _events.tryEmit(WsEvent.MessageUpdated(msg))
                 }
                 "MESSAGE_DELETED" -> frame.payload?.let {
                     val payload = gson.fromJson(it, MessageDeletedDto::class.java)

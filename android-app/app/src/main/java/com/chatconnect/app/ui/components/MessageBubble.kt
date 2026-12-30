@@ -1,5 +1,7 @@
 package com.chatconnect.app.ui.components
 
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,8 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -30,11 +36,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.chatconnect.app.data.model.MessageDto
@@ -47,6 +61,19 @@ import com.chatconnect.app.ui.theme.ReceivedBubbleLight
 import com.chatconnect.app.ui.theme.SentBubbleDark
 import com.chatconnect.app.ui.theme.SentBubbleLight
 import com.chatconnect.app.util.TimeFormatter
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+
+private val reactionGson = Gson()
+
+private fun parseReactions(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val type = object : TypeToken<Map<String, String>>() {}.type
+        val map = reactionGson.fromJson<Map<String, String>>(raw, type) ?: emptyMap()
+        map.values.filter { it.isNotBlank() }
+    }.getOrDefault(emptyList())
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -74,13 +101,15 @@ fun MessageBubble(
         RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     }
 
-    val isMedia = message.messageType != MessageType.TEXT && !message.mediaUrl.isNullOrBlank()
+    val isMedia = (message.messageType == MessageType.IMAGE || message.messageType == MessageType.VIDEO) &&
+        !message.mediaUrl.isNullOrBlank()
+    val reactions = remember(message.reactions) { parseReactions(message.reactions) }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 3.dp),
-        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
+        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {
         Surface(
             modifier = Modifier
@@ -98,100 +127,133 @@ fun MessageBubble(
             shape = shape,
             tonalElevation = if (isMine) 0.dp else 1.dp
         ) {
-            Column(modifier = Modifier.padding(horizontal = if (isMedia) 6.dp else 13.dp, vertical = if (isMedia) 6.dp else 8.dp)) {
-                val mediaUrl = message.mediaUrl
-                if (message.messageType == MessageType.IMAGE && !mediaUrl.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = mediaUrl,
-                        contentDescription = "Photo message",
-                        contentScale = ContentScale.Crop,
-                        loading = {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (isMedia) 6.dp else 13.dp,
+                    vertical = if (isMedia) 6.dp else 8.dp
+                )
+            ) {
+                // Quoted Reply Preview
+                if (!message.replyPreview.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isMine) Color.Black.copy(alpha = 0.18f)
+                        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(190.dp)
-                                    .background(Color.Black.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(28.dp),
-                                    color = textColor,
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(210.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onOpenImage?.invoke(mediaUrl) }
-                    )
-                    if (message.content.isNotBlank() && message.content != "Photo") {
-                        Text(
-                            text = message.content,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = textColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
+                                    .width(3.dp)
+                                    .height(22.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (isMine) Color(0xFFA7F3D0) else MaterialTheme.colorScheme.primary)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = message.replyPreview,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isMine) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                } else if (message.messageType == MessageType.VIDEO && !mediaUrl.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(160.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF0F172A))
-                            .clickable { onOpenVideo?.invoke(mediaUrl) },
-                        contentAlignment = Alignment.Center
-                    ) {
+                }
+
+                val mediaUrl = message.mediaUrl
+                when {
+                    message.messageType == MessageType.IMAGE && !mediaUrl.isNullOrBlank() -> {
+                        SubcomposeAsyncImage(
+                            model = mediaUrl,
+                            contentDescription = "Photo message",
+                            contentScale = ContentScale.Crop,
+                            loading = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(190.dp)
+                                        .background(Color.Black.copy(alpha = 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(28.dp),
+                                        color = textColor,
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(210.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenImage?.invoke(mediaUrl) }
+                        )
+                        if (message.content.isNotBlank() && message.content != "Photo") {
+                            Text(
+                                text = message.content,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = textColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    message.messageType == MessageType.VIDEO && !mediaUrl.isNullOrBlank() -> {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.9f)),
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF0F172A))
+                                .clickable { onOpenVideo?.invoke(mediaUrl) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Play video",
-                                tint = Color(0xFF0F172A),
-                                modifier = Modifier.size(34.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.9f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play video",
+                                    tint = Color(0xFF0F172A),
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Videocam, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Video • Tap to play", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                            }
                         }
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Videocam,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+                        if (message.content.isNotBlank() && message.content != "Video") {
                             Text(
-                                text = "Video • Tap to play",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
+                                text = message.content,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = textColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
                     }
-                    if (message.content.isNotBlank() && message.content != "Video") {
+                    message.messageType == MessageType.AUDIO && !mediaUrl.isNullOrBlank() -> {
+                        VoiceNotePlayer(url = mediaUrl, tint = textColor, metaColor = metaColor)
+                    }
+                    else -> {
                         Text(
                             text = message.content,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = textColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            color = textColor
                         )
                     }
-                } else {
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = textColor
-                    )
                 }
 
                 Row(
@@ -200,6 +262,22 @@ fun MessageBubble(
                         .padding(top = 3.dp, end = if (isMedia) 4.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (message.pinned) {
+                        Icon(Icons.Rounded.PushPin, "Pinned", tint = metaColor, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
+                    if (message.starred) {
+                        Icon(Icons.Rounded.Star, "Starred", tint = Color(0xFFFBBF24), modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
+                    if (!message.editedAt.isNullOrBlank()) {
+                        Text(
+                            text = "edited • ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontStyle = FontStyle.Italic,
+                            color = metaColor
+                        )
+                    }
                     Text(
                         text = if (message.isPendingLocal) "Sending" else TimeFormatter.formatMessageTime(message.createdAt),
                         style = MaterialTheme.typography.labelSmall,
@@ -212,6 +290,114 @@ fun MessageBubble(
                 }
             }
         }
+
+        if (reactions.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shadowElevation = 1.dp,
+                modifier = Modifier.padding(top = 2.dp, start = 6.dp, end = 6.dp)
+            ) {
+                Text(
+                    text = reactions.joinToString(" "),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceNotePlayer(url: String, tint: Color, metaColor: Color) {
+    var isPlaying by remember(url) { mutableStateOf(false) }
+    var isPreparing by remember(url) { mutableStateOf(false) }
+    var player by remember(url) { mutableStateOf<MediaPlayer?>(null) }
+
+    DisposableEffect(url) {
+        onDispose {
+            runCatching { player?.release() }
+            player = null
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .widthIn(min = 175.dp)
+            .padding(vertical = 2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.18f))
+                .clickable {
+                    if (isPreparing) return@clickable
+                    val existing = player
+                    if (existing != null) {
+                        if (isPlaying) {
+                            runCatching { existing.pause() }
+                            isPlaying = false
+                        } else {
+                            runCatching { existing.start() }
+                            isPlaying = true
+                        }
+                    } else {
+                        isPreparing = true
+                        runCatching {
+                            MediaPlayer().apply {
+                                setAudioAttributes(
+                                    AudioAttributes.Builder()
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .build()
+                                )
+                                setDataSource(url)
+                                setOnPreparedListener {
+                                    isPreparing = false
+                                    isPlaying = true
+                                    it.start()
+                                }
+                                setOnCompletionListener {
+                                    isPlaying = false
+                                    runCatching { it.seekTo(0) }
+                                }
+                                setOnErrorListener { _, _, _ ->
+                                    isPreparing = false
+                                    isPlaying = false
+                                    true
+                                }
+                                player = this
+                                prepareAsync()
+                            }
+                        }.onFailure {
+                            isPreparing = false
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (isPreparing) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause voice note" else "Play voice note",
+                    tint = tint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Icon(Icons.Rounded.GraphicEq, null, tint = metaColor, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (isPlaying) "Playing..." else "Voice message",
+            style = MaterialTheme.typography.bodyMedium,
+            color = tint
+        )
     }
 }
 

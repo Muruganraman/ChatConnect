@@ -9,10 +9,12 @@ import java.io.ByteArrayOutputStream
 import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.CreateConversationRequest
 import com.chatconnect.app.data.model.CreateStatusRequest
+import com.chatconnect.app.data.model.EditMessageRequest
 import com.chatconnect.app.data.model.MediaUploadDto
 import com.chatconnect.app.data.model.MessageDto
 import com.chatconnect.app.data.model.MessagePageDto
 import com.chatconnect.app.data.model.MessageType
+import com.chatconnect.app.data.model.ReactMessageRequest
 import com.chatconnect.app.data.model.SendMessageRequest
 import com.chatconnect.app.data.model.StatusDto
 import com.chatconnect.app.data.model.UserDto
@@ -59,7 +61,9 @@ class ChatRepository(private val networkModule: NetworkModule) {
         clientMessageId: String,
         messageType: MessageType = MessageType.TEXT,
         mediaUrl: String? = null,
-        mediaPublicId: String? = null
+        mediaPublicId: String? = null,
+        replyToMessageId: Long? = null,
+        replyPreview: String? = null
     ): ResultState<MessageDto> = safeCall {
         networkModule.apiService().sendMessageRest(
             conversationId,
@@ -68,10 +72,30 @@ class ChatRepository(private val networkModule: NetworkModule) {
                 clientMessageId = clientMessageId,
                 messageType = messageType,
                 mediaUrl = mediaUrl,
-                mediaPublicId = mediaPublicId
+                mediaPublicId = mediaPublicId,
+                replyToMessageId = replyToMessageId,
+                replyPreview = replyPreview
             )
         )
     }
+
+    suspend fun uploadAudioFile(file: java.io.File): ResultState<MediaUploadDto> =
+        withContext(Dispatchers.IO) {
+            try {
+                val reqBody = file.readBytes().toRequestBody("audio/mp4".toMediaTypeOrNull())
+                val part = MultipartBody.Part.createFormData("file", file.name, reqBody)
+                val response = networkModule.apiService().uploadMedia(part)
+                val body = response.body()
+                if (response.isSuccessful && body?.data != null) {
+                    ResultState.Success(body.data)
+                } else {
+                    val (code, msg) = errorParser.parseError(response)
+                    ResultState.Error(msg, code)
+                }
+            } catch (ex: Exception) {
+                ResultState.Error(errorParser.parseThrowable(ex))
+            }
+        }
 
     suspend fun uploadMedia(context: Context, uri: Uri): ResultState<MediaUploadDto> =
         withContext(Dispatchers.IO) {
@@ -149,6 +173,37 @@ class ChatRepository(private val networkModule: NetworkModule) {
 
     suspend fun deleteMessage(messageId: Long, scope: String = "everyone"): ResultState<Unit> = safeVoidCall {
         networkModule.apiService().deleteMessage(messageId, scope)
+    }
+
+    suspend fun editMessage(messageId: Long, newContent: String): ResultState<MessageDto> = safeCall {
+        networkModule.apiService().editMessage(messageId, EditMessageRequest(newContent.trim()))
+    }
+
+    suspend fun pinMessage(messageId: Long): ResultState<MessageDto> = safeCall {
+        networkModule.apiService().pinMessage(messageId)
+    }
+
+    suspend fun reactMessage(messageId: Long, emoji: String?): ResultState<MessageDto> = safeCall {
+        networkModule.apiService().reactMessage(messageId, ReactMessageRequest(emoji))
+    }
+
+    suspend fun starMessage(messageId: Long): ResultState<Boolean> =
+        withContext(Dispatchers.IO) {
+            try {
+                val res = networkModule.apiService().starMessage(messageId)
+                val starred = res.body()?.data?.get("starred") ?: false
+                if (res.isSuccessful) ResultState.Success(starred)
+                else {
+                    val (code, msg) = errorParser.parseError(res)
+                    ResultState.Error(msg, code)
+                }
+            } catch (ex: Exception) {
+                ResultState.Error(errorParser.parseThrowable(ex))
+            }
+        }
+
+    suspend fun getStarredMessages(): ResultState<List<MessageDto>> = safeCall {
+        networkModule.apiService().getStarredMessages()
     }
 
     suspend fun getBlockedUsers(): ResultState<List<UserDto>> = safeCall {

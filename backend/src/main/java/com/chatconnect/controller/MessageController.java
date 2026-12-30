@@ -1,8 +1,10 @@
 package com.chatconnect.controller;
 
 import com.chatconnect.dto.ApiResponse;
+import com.chatconnect.dto.message.EditMessageRequest;
 import com.chatconnect.dto.message.MessagePageResponse;
 import com.chatconnect.dto.message.MessageResponse;
+import com.chatconnect.dto.message.ReactMessageRequest;
 import com.chatconnect.dto.message.SendMessageRequest;
 import com.chatconnect.security.SecurityUtils;
 import com.chatconnect.service.MessageService;
@@ -13,10 +15,14 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
@@ -50,7 +56,9 @@ public class MessageController {
                 request.clientMessageId(),
                 request.messageType(),
                 request.mediaUrl(),
-                request.mediaPublicId()
+                request.mediaPublicId(),
+                request.replyToMessageId(),
+                request.replyPreview()
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Message sent.", response));
@@ -71,5 +79,40 @@ public class MessageController {
         messageService.deleteMessage(messageId, currentUserId, scope);
         String msg = "me".equalsIgnoreCase(scope) ? "Message deleted for you." : "Message deleted for everyone.";
         return ResponseEntity.ok(ApiResponse.okMessage(msg));
+    }
+
+    @PutMapping("/messages/{id}")
+    public ResponseEntity<ApiResponse<MessageResponse>> editMessage(
+            @PathVariable("id") Long messageId,
+            @Valid @RequestBody EditMessageRequest request) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.ok("Message edited.", messageService.editMessage(messageId, currentUserId, request.content())));
+    }
+
+    @PostMapping("/messages/{id}/pin")
+    public ResponseEntity<ApiResponse<MessageResponse>> pinMessage(@PathVariable("id") Long messageId) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.ok("Pin updated.", messageService.togglePinMessage(messageId, currentUserId)));
+    }
+
+    @PostMapping("/messages/{id}/react")
+    public ResponseEntity<ApiResponse<MessageResponse>> reactMessage(
+            @PathVariable("id") Long messageId,
+            @Valid @RequestBody ReactMessageRequest request) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.ok("Reaction updated.", messageService.reactToMessage(messageId, currentUserId, request.emoji())));
+    }
+
+    @PostMapping("/messages/{id}/star")
+    public ResponseEntity<ApiResponse<Map<String, Boolean>>> starMessage(@PathVariable("id") Long messageId) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        boolean starred = messageService.toggleStarMessage(messageId, currentUserId);
+        return ResponseEntity.ok(ApiResponse.ok(starred ? "Message starred." : "Star removed.", Map.of("starred", starred)));
+    }
+
+    @GetMapping("/messages/starred")
+    public ResponseEntity<ApiResponse<List<MessageResponse>>> getStarredMessages() {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.ok(messageService.getStarredMessages(currentUserId)));
     }
 }

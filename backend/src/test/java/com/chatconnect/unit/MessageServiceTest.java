@@ -8,10 +8,12 @@ import com.chatconnect.exception.ForbiddenException;
 import com.chatconnect.repository.BlockedUserRepository;
 import com.chatconnect.repository.MessageDeletionRepository;
 import com.chatconnect.repository.MessageRepository;
+import com.chatconnect.repository.StarredMessageRepository;
 import com.chatconnect.repository.UserRepository;
 import com.chatconnect.service.ConversationService;
 import com.chatconnect.service.MessageService;
 import com.chatconnect.websocket.WebSocketEventPublisher;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,6 +31,7 @@ class MessageServiceTest {
 
     @Mock private MessageRepository messageRepository;
     @Mock private MessageDeletionRepository messageDeletionRepository;
+    @Mock private StarredMessageRepository starredMessageRepository;
     @Mock private UserRepository userRepository;
     @Mock private BlockedUserRepository blockedUserRepository;
     @Mock private ConversationService conversationService;
@@ -39,7 +42,8 @@ class MessageServiceTest {
     @BeforeEach
     void setUp() {
         messageService = new MessageService(
-                messageRepository, messageDeletionRepository, userRepository, blockedUserRepository, conversationService, eventPublisher
+                messageRepository, messageDeletionRepository, starredMessageRepository,
+                userRepository, blockedUserRepository, conversationService, eventPublisher, new ObjectMapper()
         );
     }
 

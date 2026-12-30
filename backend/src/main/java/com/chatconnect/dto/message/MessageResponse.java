@@ -15,9 +15,19 @@ public record MessageResponse(
         MessageType messageType,
         String mediaUrl,
         MessageStatus status,
-        Instant createdAt
+        Instant createdAt,
+        Long replyToMessageId,
+        String replyPreview,
+        Instant editedAt,
+        boolean pinned,
+        String reactions,
+        boolean starred
 ) {
     public static MessageResponse from(Message message) {
+        return from(message, false);
+    }
+
+    public static MessageResponse from(Message message, boolean starred) {
         return new MessageResponse(
                 message.getId(),
                 message.getConversation().getId(),
@@ -27,7 +37,13 @@ public record MessageResponse(
                 message.getMessageType() == null ? MessageType.TEXT : message.getMessageType(),
                 message.getMediaUrl(),
                 message.getStatus(),
-                message.getCreatedAt()
+                message.getCreatedAt(),
+                message.getReplyToMessageId(),
+                message.getReplyPreview(),
+                message.getEditedAt(),
+                message.isPinned(),
+                message.getReactions(),
+                starred
         );
     }
 }

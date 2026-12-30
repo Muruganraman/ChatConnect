@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -84,8 +86,23 @@ fun HomeScreen(
     val connectionState by app.webSocketClient.connectionState.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     var conversations by remember { mutableStateOf<List<ConversationDto>>(emptyList()) }
+    var unseenStatusCount by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    fun refreshUnseenStatusCount() {
+        scope.launch {
+            val cached = app.localCacheManager.loadStatuses()
+            unseenStatusCount = cached.count { it.userId != currentUserId && !it.viewedByMe }
+            when (val res = app.chatRepository.getStatuses()) {
+                is ResultState.Success -> {
+                    app.localCacheManager.saveStatuses(res.data)
+                    unseenStatusCount = res.data.count { it.userId != currentUserId && !it.viewedByMe }
+                }
+                else -> Unit
+            }
+        }
+    }
 
     fun loadConversations() {
         scope.launch {
@@ -113,6 +130,7 @@ fun HomeScreen(
         }
         app.webSocketClient.connect()
         loadConversations()
+        refreshUnseenStatusCount()
     }
 
     // Live WebSocket updates for inbox list
@@ -145,6 +163,16 @@ fun HomeScreen(
                         loadConversations()
                     }
                 }
+                is WsEvent.MessageUpdated -> {
+                    val msg = event.message
+                    conversations = conversations.map { conv ->
+                        if (conv.id == msg.conversationId && conv.lastMessage?.id == msg.id) {
+                            conv.copy(lastMessage = msg)
+                        } else conv
+                    }
+                    app.localCacheManager.saveConversations(conversations)
+                }
+                is WsEvent.StatusUpdated -> refreshUnseenStatusCount()
                 is WsEvent.MessageDeleted -> loadConversations()
                 is WsEvent.ReceiptUpdated -> loadConversations()
                 is WsEvent.BlockUpdated -> loadConversations()
@@ -229,7 +257,11 @@ fun HomeScreen(
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Rounded.RadioButtonChecked, contentDescription = "Status") },
+                    icon = {
+                        BadgedBox(badge = { if (unseenStatusCount > 0) Badge { Text(unseenStatusCount.toString()) } }) {
+                            Icon(Icons.Rounded.RadioButtonChecked, contentDescription = "Status")
+                        }
+                    },
                     label = { Text("Status") },
                     colors = itemColors
                 )
@@ -338,7 +370,8 @@ private fun ConversationRow(
             username = conversation.peer.username,
             online = conversation.peer.online,
             showOnlineIndicator = !isBlocked,
-            size = 50.dp
+            size = 50.dp,
+            avatarUrl = conversation.peer.avatarUrl
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

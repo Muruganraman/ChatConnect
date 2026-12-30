@@ -39,7 +39,9 @@ data class UserDto(
     val lastSeen: String? = null,
     val createdAt: String? = null,
     val blockedByMe: Boolean? = null,
-    val blockedByOther: Boolean? = null
+    val blockedByOther: Boolean? = null,
+    val avatarUrl: String? = null,
+    val bio: String? = null
 )
 
 data class CreateConversationRequest(
@@ -62,7 +64,9 @@ enum class MessageType {
     @SerializedName("IMAGE")
     IMAGE,
     @SerializedName("VIDEO")
-    VIDEO
+    VIDEO,
+    @SerializedName("AUDIO")
+    AUDIO
 }
 
 enum class MessageStatus {
@@ -85,7 +89,13 @@ data class MessageDto(
     val status: MessageStatus = MessageStatus.SENT,
     val createdAt: String? = null,
     val isPendingLocal: Boolean = false,
-    val clientMessageId: String? = null
+    val clientMessageId: String? = null,
+    val replyToMessageId: Long? = null,
+    val replyPreview: String? = null,
+    val editedAt: String? = null,
+    val pinned: Boolean = false,
+    val reactions: String? = null,
+    val starred: Boolean = false
 )
 
 data class MessagePageDto(
@@ -102,7 +112,9 @@ data class SendMessageRequest(
     val clientMessageId: String? = null,
     val messageType: MessageType = MessageType.TEXT,
     val mediaUrl: String? = null,
-    val mediaPublicId: String? = null
+    val mediaPublicId: String? = null,
+    val replyToMessageId: Long? = null,
+    val replyPreview: String? = null
 )
 
 data class MediaUploadDto(
@@ -150,7 +162,9 @@ data class WsInboundFrame(
     val candidate: String? = null,
     val sdpMid: String? = null,
     val sdpMLineIndex: Int? = null,
-    val callerName: String? = null
+    val callerName: String? = null,
+    val replyToMessageId: Long? = null,
+    val replyPreview: String? = null
 )
 
 data class CallSignalDto(
@@ -237,4 +251,17 @@ data class MobileOtpRequest(
 data class MobileVerifyRequest(
     val newMobileNumber: String,
     val otp: String
+)
+
+data class EditMessageRequest(
+    val content: String
+)
+
+data class ReactMessageRequest(
+    val emoji: String?
+)
+
+data class UpdateProfileRequest(
+    val avatarUrl: String? = null,
+    val bio: String? = null
 )

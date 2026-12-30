@@ -170,3 +170,17 @@ CREATE TABLE IF NOT EXISTS otp_verifications (
     created_at   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     CONSTRAINT pk_otp_verifications PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 11. Starred Messages
+CREATE TABLE IF NOT EXISTS starred_messages (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    message_id BIGINT       NOT NULL,
+    user_id    BIGINT       NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_starred_messages PRIMARY KEY (id),
+    CONSTRAINT uk_starred_msg_user UNIQUE (message_id, user_id),
+    CONSTRAINT fk_starred_message FOREIGN KEY (message_id)
+        REFERENCES messages (id) ON DELETE CASCADE,
+    CONSTRAINT fk_starred_user FOREIGN KEY (user_id)
+        REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

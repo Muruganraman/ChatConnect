@@ -4,6 +4,7 @@ public enum WsEventType {
     CONNECTED,
     NEW_MESSAGE,
     MESSAGE_ACK,
+    MESSAGE_UPDATED,
     MESSAGE_DELETED,
     RECEIPT_UPDATE,
     TYPING,

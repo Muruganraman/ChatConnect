@@ -55,16 +55,19 @@ public class MediaController {
         String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase();
         boolean isImage = contentType.startsWith("image/");
         boolean isVideo = contentType.startsWith("video/");
-        if (!isImage && !isVideo) {
-            throw new BadRequestException("INVALID_MEDIA_TYPE", "Only image and video files are supported.");
+        boolean isAudio = contentType.startsWith("audio/");
+        if (!isImage && !isVideo && !isAudio) {
+            throw new BadRequestException("INVALID_MEDIA_TYPE", "Only image, video, and audio files are supported.");
         }
 
-        // Primary: try Cloudinary (supports larger videos & CDN optimization).
-        try {
-            MediaUploadResponse result = cloudinaryService.uploadMedia(file, currentUserId);
-            return ResponseEntity.ok(ApiResponse.ok("Media uploaded.", result));
-        } catch (Exception ex) {
-            log.warn("Cloudinary unavailable ({}); attempting TiDB fallback storage.", ex.getClass().getSimpleName());
+        // Primary: try Cloudinary for photo/video (supports larger videos & CDN optimization).
+        if (!isAudio) {
+            try {
+                MediaUploadResponse result = cloudinaryService.uploadMedia(file, currentUserId);
+                return ResponseEntity.ok(ApiResponse.ok("Media uploaded.", result));
+            } catch (Exception ex) {
+                log.warn("Cloudinary unavailable ({}); attempting TiDB fallback storage.", ex.getClass().getSimpleName());
+            }
         }
 
         // Automatic Fallback: store inside TiDB Cloud / MySQL (up to 12 MB) so uploads ALWAYS work.
@@ -78,7 +81,7 @@ public class MediaController {
         try {
             byte[] bytes = file.getBytes();
             String id = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-            MessageType mediaType = isImage ? MessageType.IMAGE : MessageType.VIDEO;
+            MessageType mediaType = isImage ? MessageType.IMAGE : (isAudio ? MessageType.AUDIO : MessageType.VIDEO);
             storedMediaRepository.save(new StoredMedia(id, currentUserId, mediaType, contentType, bytes.length, bytes));
 
             String baseUrl = resolvePublicBaseUrl(request);

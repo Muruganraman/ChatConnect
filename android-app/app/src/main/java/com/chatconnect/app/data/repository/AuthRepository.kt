@@ -10,6 +10,7 @@ import com.chatconnect.app.data.model.MobileOtpRequest
 import com.chatconnect.app.data.model.MobileVerifyRequest
 import com.chatconnect.app.data.model.RegisterRequest
 import com.chatconnect.app.data.model.ResetPasswordRequest
+import com.chatconnect.app.data.model.UpdateProfileRequest
 import com.chatconnect.app.data.model.UserDto
 import com.chatconnect.app.data.remote.ChatWebSocketClient
 import com.chatconnect.app.data.remote.NetworkModule
@@ -191,6 +192,38 @@ class AuthRepository(
             if (response.isSuccessful && body?.data != null) {
                 sessionManager.updateCurrentUser(body.data)
                 ResultState.Success(body.data)
+            } else {
+                val (code, msg) = errorParser.parseError(response)
+                ResultState.Error(msg, code)
+            }
+        } catch (ex: Exception) {
+            ResultState.Error(errorParser.parseThrowable(ex))
+        }
+    }
+
+    suspend fun updateProfile(avatarUrl: String?, bio: String?): ResultState<UserDto> {
+        return try {
+            val response = networkModule.apiService().updateProfile(UpdateProfileRequest(avatarUrl, bio))
+            val body = response.body()
+            if (response.isSuccessful && body?.data != null) {
+                sessionManager.updateCurrentUser(body.data)
+                ResultState.Success(body.data)
+            } else {
+                val (code, msg) = errorParser.parseError(response)
+                ResultState.Error(msg, code)
+            }
+        } catch (ex: Exception) {
+            ResultState.Error(errorParser.parseThrowable(ex))
+        }
+    }
+
+    suspend fun deleteAccount(): ResultState<Unit> {
+        return try {
+            val response = networkModule.apiService().deleteAccount()
+            if (response.isSuccessful) {
+                webSocketClient.disconnect()
+                sessionManager.clearSession()
+                ResultState.Success(Unit)
             } else {
                 val (code, msg) = errorParser.parseError(response)
                 ResultState.Error(msg, code)

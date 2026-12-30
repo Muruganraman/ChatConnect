@@ -11,6 +11,7 @@ import com.chatconnect.entity.Message;
 import com.chatconnect.entity.MessageDeletion;
 import com.chatconnect.entity.MessageStatus;
 import com.chatconnect.entity.MessageType;
+import com.chatconnect.entity.StarredMessage;
 import com.chatconnect.entity.User;
 import com.chatconnect.exception.BadRequestException;
 import com.chatconnect.exception.ForbiddenException;
@@ -18,14 +19,21 @@ import com.chatconnect.exception.ResourceNotFoundException;
 import com.chatconnect.repository.BlockedUserRepository;
 import com.chatconnect.repository.MessageDeletionRepository;
 import com.chatconnect.repository.MessageRepository;
+import com.chatconnect.repository.StarredMessageRepository;
 import com.chatconnect.repository.UserRepository;
 import com.chatconnect.websocket.WebSocketEventPublisher;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class MessageService {
@@ -35,23 +43,29 @@ public class MessageService {
 
     private final MessageRepository messageRepository;
     private final MessageDeletionRepository messageDeletionRepository;
+    private final StarredMessageRepository starredMessageRepository;
     private final UserRepository userRepository;
     private final BlockedUserRepository blockedUserRepository;
     private final ConversationService conversationService;
     private final WebSocketEventPublisher eventPublisher;
+    private final ObjectMapper objectMapper;
 
     public MessageService(MessageRepository messageRepository,
                           MessageDeletionRepository messageDeletionRepository,
+                          StarredMessageRepository starredMessageRepository,
                           UserRepository userRepository,
                           BlockedUserRepository blockedUserRepository,
                           ConversationService conversationService,
-                          WebSocketEventPublisher eventPublisher) {
+                          WebSocketEventPublisher eventPublisher,
+                          ObjectMapper objectMapper) {
         this.messageRepository = messageRepository;
         this.messageDeletionRepository = messageDeletionRepository;
+        this.starredMessageRepository = starredMessageRepository;
         this.userRepository = userRepository;
         this.blockedUserRepository = blockedUserRepository;
         this.conversationService = conversationService;
         this.eventPublisher = eventPublisher;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional(readOnly = true)
@@ -65,8 +79,12 @@ public class MessageService {
                 currentUserId,
                 PageRequest.of(safePage, safeSize)
         );
+        List<Long> msgIds = result.getContent().stream().map(Message::getId).toList();
+        Set<Long> starredIds = msgIds.isEmpty()
+                ? Set.of()
+                : starredMessageRepository.findStarredMessageIds(currentUserId, msgIds);
         List<MessageResponse> items = result.getContent().stream()
-                .map(MessageResponse::from)
+                .map(m -> MessageResponse.from(m, starredIds.contains(m.getId())))
                 .toList();
 
         return new MessagePageResponse(
@@ -84,14 +102,22 @@ public class MessageService {
         return sendMessage(conversationId, senderId, rawContent, clientMessageId, MessageType.TEXT, null, null);
     }
 
+    @Transactional
+    public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent,
+                                       String clientMessageId, MessageType rawType,
+                                       String rawMediaUrl, String rawMediaPublicId) {
+        return sendMessage(conversationId, senderId, rawContent, clientMessageId, rawType, rawMediaUrl, rawMediaPublicId, null, null);
+    }
+
     /**
-     * Persists a text, photo, or video message after enforcing participant membership and block checks,
+     * Persists a text, photo, video, or voice note message after enforcing participant membership and block checks,
      * then dispatches strictly to the two participants' active WebSocket sessions.
      */
     @Transactional
     public MessageResponse sendMessage(Long conversationId, Long senderId, String rawContent,
                                        String clientMessageId, MessageType rawType,
-                                       String rawMediaUrl, String rawMediaPublicId) {
+                                       String rawMediaUrl, String rawMediaPublicId,
+                                       Long replyToMessageId, String rawReplyPreview) {
         MessageType type = rawType == null ? MessageType.TEXT : rawType;
         String mediaUrl = rawMediaUrl == null ? null : rawMediaUrl.trim();
         String mediaPublicId = rawMediaPublicId == null ? null : rawMediaPublicId.trim();
@@ -109,7 +135,12 @@ public class MessageService {
                 throw new BadRequestException("MESSAGE_TOO_LONG", "Caption exceeds 4000 characters.");
             }
             content = trimmedCaption.isEmpty()
-                    ? (type == MessageType.IMAGE ? "Photo" : "Video")
+                    ? switch (type) {
+                        case IMAGE -> "Photo";
+                        case VIDEO -> "Video";
+                        case AUDIO -> "Voice message";
+                        default -> "Message";
+                    }
                     : trimmedCaption;
         }
 
@@ -133,6 +164,11 @@ public class MessageService {
         }
 
         Message message = new Message(conversation, sender, content, type, mediaUrl, mediaPublicId);
+        if (replyToMessageId != null && replyToMessageId > 0) {
+            message.setReplyToMessageId(replyToMessageId);
+            String preview = rawReplyPreview == null ? "" : rawReplyPreview.trim();
+            message.setReplyPreview(preview.length() > 180 ? preview.substring(0, 180) : preview);
+        }
         message = messageRepository.save(message);
 
         MessageResponse initialResponse = MessageResponse.from(message);
@@ -236,6 +272,7 @@ public class MessageService {
         }
 
         messageDeletionRepository.deleteAllByMessageId(messageId);
+        starredMessageRepository.deleteAllByMessageId(messageId);
         messageRepository.delete(message);
 
         WsOutboundEvent deletedEvent = WsOutboundEvent.of(
@@ -243,6 +280,92 @@ public class MessageService {
                 new MessageDeletedPayload(conversationId, messageId)
         );
         eventPublisher.sendToUsers(List.of(currentUserId, peerId), deletedEvent);
+    }
+
+    @Transactional
+    public MessageResponse editMessage(Long messageId, Long currentUserId, String rawContent) {
+        Message message = messageRepository.findByIdWithSenderAndConversation(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+        Long conversationId = message.getConversation().getId();
+        Long peerId = conversationService.assertParticipantAndGetPeerId(conversationId, currentUserId);
+        if (!message.getSender().getId().equals(currentUserId)) {
+            throw new ForbiddenException("NOT_MESSAGE_OWNER", "You can only edit your own messages.");
+        }
+        if (message.getMessageType() != MessageType.TEXT) {
+            throw new BadRequestException("CANNOT_EDIT_MEDIA", "Only text messages can be edited.");
+        }
+        message.setContent(validateAndNormalizeContent(rawContent));
+        message.setEditedAt(Instant.now());
+        message = messageRepository.save(message);
+        MessageResponse response = MessageResponse.from(message);
+        eventPublisher.sendToUsers(List.of(currentUserId, peerId), WsOutboundEvent.of(WsEventType.MESSAGE_UPDATED, response));
+        return response;
+    }
+
+    @Transactional
+    public MessageResponse togglePinMessage(Long messageId, Long currentUserId) {
+        Message message = messageRepository.findByIdWithSenderAndConversation(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+        Long conversationId = message.getConversation().getId();
+        Long peerId = conversationService.assertParticipantAndGetPeerId(conversationId, currentUserId);
+        message.setPinned(!message.isPinned());
+        message = messageRepository.save(message);
+        MessageResponse response = MessageResponse.from(message);
+        eventPublisher.sendToUsers(List.of(currentUserId, peerId), WsOutboundEvent.of(WsEventType.MESSAGE_UPDATED, response));
+        return response;
+    }
+
+    @Transactional
+    public MessageResponse reactToMessage(Long messageId, Long currentUserId, String rawEmoji) {
+        Message message = messageRepository.findByIdWithSenderAndConversation(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+        Long conversationId = message.getConversation().getId();
+        Long peerId = conversationService.assertParticipantAndGetPeerId(conversationId, currentUserId);
+
+        Map<String, String> map = new LinkedHashMap<>();
+        if (message.getReactions() != null && !message.getReactions().isBlank()) {
+            try {
+                map.putAll(objectMapper.readValue(message.getReactions(), new TypeReference<Map<String, String>>() {}));
+            } catch (Exception ignored) {
+            }
+        }
+        String key = String.valueOf(currentUserId);
+        if (rawEmoji == null || rawEmoji.isBlank() || rawEmoji.trim().equals(map.get(key))) {
+            map.remove(key);
+        } else {
+            map.put(key, rawEmoji.trim());
+        }
+        try {
+            message.setReactions(map.isEmpty() ? null : objectMapper.writeValueAsString(map));
+        } catch (Exception ex) {
+            throw new BadRequestException("REACTION_ERROR", "Could not save reaction.");
+        }
+        message = messageRepository.save(message);
+        MessageResponse response = MessageResponse.from(message);
+        eventPublisher.sendToUsers(List.of(currentUserId, peerId), WsOutboundEvent.of(WsEventType.MESSAGE_UPDATED, response));
+        return response;
+    }
+
+    @Transactional
+    public boolean toggleStarMessage(Long messageId, Long currentUserId) {
+        Message message = messageRepository.findByIdWithSenderAndConversation(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
+        conversationService.assertParticipantAndGetConversation(message.getConversation().getId(), currentUserId);
+        var existing = starredMessageRepository.findByMessageIdAndUserId(messageId, currentUserId);
+        if (existing.isPresent()) {
+            starredMessageRepository.delete(existing.get());
+            return false;
+        }
+        User user = userRepository.getReferenceById(currentUserId);
+        starredMessageRepository.save(new StarredMessage(message, user));
+        return true;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MessageResponse> getStarredMessages(Long currentUserId) {
+        return starredMessageRepository.findAllByUserIdWithMessage(currentUserId).stream()
+                .map(s -> MessageResponse.from(s.getMessage(), true))
+                .toList();
     }
 
     private void markAllPendingDeliveredForConversation(Long conversationId, Long recipientId, Long peerId) {

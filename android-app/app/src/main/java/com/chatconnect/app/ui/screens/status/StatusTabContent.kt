@@ -8,7 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -106,6 +109,7 @@ fun StatusTabContent(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var showTextDialog by remember { mutableStateOf(false) }
+    var pendingMediaUri by remember { mutableStateOf<Uri?>(null) }
     var activeStoryUserId by remember { mutableStateOf<Long?>(null) }
 
     fun loadStatuses() {
@@ -126,7 +130,10 @@ fun StatusTabContent(
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri != null) pendingMediaUri = uri
+    }
+
+    fun uploadStatusWithCaption(uri: Uri, captionText: String?) {
         scope.launch {
             isUploading = true
             errorMessage = null
@@ -136,7 +143,7 @@ fun StatusTabContent(
                     when (val created = app.chatRepository.createStatus(
                         CreateStatusRequest(
                             statusType = info.mediaType,
-                            caption = null,
+                            caption = captionText?.trim()?.takeIf { it.isNotEmpty() },
                             mediaUrl = info.url,
                             mediaPublicId = info.publicId
                         )
@@ -383,6 +390,33 @@ fun StatusTabContent(
         )
     }
 
+    pendingMediaUri?.let { uri ->
+        var mediaCaption by remember(uri) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingMediaUri = null },
+            title = { Text("Add Status Caption") },
+            text = {
+                OutlinedTextField(
+                    value = mediaCaption,
+                    onValueChange = { if (it.length <= 200) mediaCaption = it },
+                    placeholder = { Text("Write a caption (optional)...") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val chosen = uri
+                    pendingMediaUri = null
+                    uploadStatusWithCaption(chosen, mediaCaption)
+                }) { Text("Post") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingMediaUri = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     activeStoryUserId?.let { storyUserId ->
         val storyList = if (storyUserId == currentUserId) {
             myStatuses
@@ -422,6 +456,25 @@ fun StatusTabContent(
                         }
                     }
                 },
+                onReplyToStatus = { target, replyText ->
+                    scope.launch {
+                        when (val conv = app.chatRepository.createOrGetConversation(target.userId)) {
+                            is ResultState.Success -> {
+                                val cid = conv.data.id
+                                val msgId = java.util.UUID.randomUUID().toString()
+                                val preview = target.caption?.take(80) ?: if (target.statusType == MessageType.IMAGE) "Photo status" else "Video status"
+                                app.chatRepository.sendMessageRest(
+                                    conversationId = cid,
+                                    content = replyText,
+                                    clientMessageId = msgId,
+                                    replyPreview = "Status: $preview"
+                                )
+                            }
+                            is ResultState.Error -> errorMessage = conv.message
+                            else -> Unit
+                        }
+                    }
+                },
                 onDismiss = { activeStoryUserId = null }
             )
         }
@@ -440,6 +493,7 @@ private fun StoryReelViewerDialog(
     isMine: Boolean,
     onMarkViewed: (StatusDto) -> Unit,
     onDelete: (StatusDto) -> Unit,
+    onReplyToStatus: (StatusDto, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val initialIndex = remember(stories.firstOrNull()?.userId) {
@@ -451,6 +505,8 @@ private fun StoryReelViewerDialog(
     }
     val status = stories[currentIndex]
     var progress by remember(status.id) { mutableFloatStateOf(0f) }
+    var isPaused by remember { mutableStateOf(false) }
+    var replyText by remember(status.id) { mutableStateOf("") }
 
     fun goNext() {
         if (currentIndex < stories.lastIndex) {
@@ -473,9 +529,13 @@ private fun StoryReelViewerDialog(
         if (status.statusType != MessageType.VIDEO) {
             val totalSteps = 50
             val stepMs = 100L // 5 seconds total
-            for (step in 1..totalSteps) {
-                progress = step.toFloat() / totalSteps.toFloat()
+            var step = 0
+            while (step < totalSteps) {
                 delay(stepMs)
+                if (!isPaused && replyText.isBlank()) {
+                    step += 1
+                    progress = step.toFloat() / totalSteps.toFloat()
+                }
             }
             goNext()
         }
@@ -539,30 +599,60 @@ private fun StoryReelViewerDialog(
                         }
                     }
                 }
+                else -> Unit
             }
 
-            // Invisible Left / Right tap zones (WhatsApp navigation: tap right -> next, tap left -> previous)
+            // Left / Right tap zones + Hold-to-Pause
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .weight(0.35f)
                         .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = ::goPrevious
-                        )
+                        .pointerInput(currentIndex) {
+                            detectTapGestures(
+                                onPress = {
+                                    isPaused = true
+                                    tryAwaitRelease()
+                                    isPaused = false
+                                },
+                                onTap = { goPrevious() }
+                            )
+                        }
                 )
                 Box(
                     modifier = Modifier
                         .weight(0.65f)
                         .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = ::goNext
-                        )
+                        .pointerInput(currentIndex) {
+                            detectTapGestures(
+                                onPress = {
+                                    isPaused = true
+                                    tryAwaitRelease()
+                                    isPaused = false
+                                },
+                                onTap = { goNext() }
+                            )
+                        }
                 )
+            }
+
+            // Photo/Video Caption overlay
+            if (status.statusType != MessageType.TEXT && !status.caption.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 84.dp, start = 20.dp, end = 20.dp)
+                ) {
+                    Text(
+                        text = status.caption,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             // Segmented Progress Bars + Header
@@ -651,6 +741,40 @@ private fun StoryReelViewerDialog(
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium
                         )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = replyText,
+                        onValueChange = { if (it.length <= 500) replyText = it },
+                        placeholder = { Text("Reply to status...", color = Color.White.copy(alpha = 0.75f)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        enabled = replyText.isNotBlank(),
+                        onClick = {
+                            onReplyToStatus(status, replyText.trim())
+                            replyText = ""
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF059669))
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = "Send status reply", tint = Color.White)
                     }
                 }
             }

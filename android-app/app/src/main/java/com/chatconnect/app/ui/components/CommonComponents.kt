@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.chatconnect.app.R
 import com.chatconnect.app.ui.theme.OnlineGreen
 import kotlin.math.abs
@@ -55,6 +56,7 @@ fun UserAvatar(
     online: Boolean = false,
     showOnlineIndicator: Boolean = true,
     size: Dp = 48.dp,
+    avatarUrl: String? = null,
     modifier: Modifier = Modifier
 ) {
     val initials = username
@@ -75,12 +77,21 @@ fun UserAvatar(
                 .background(color),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = initials,
-                color = Color.White,
-                style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            if (!avatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = "$username avatar",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = initials,
+                    color = Color.White,
+                    style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
         if (showOnlineIndicator && online) {
             Box(

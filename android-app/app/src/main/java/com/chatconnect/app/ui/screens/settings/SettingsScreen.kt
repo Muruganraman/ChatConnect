@@ -19,10 +19,13 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.chatconnect.app.BuildConfig
 import com.chatconnect.app.ChatConnectApp
+import com.chatconnect.app.data.local.ChatWallpaper
 import com.chatconnect.app.data.local.SessionState
 import com.chatconnect.app.data.local.ThemeMode
 import com.chatconnect.app.util.ResultState
@@ -74,6 +78,8 @@ fun SettingsScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var showUpdateMobileDialog by remember { mutableStateOf(false) }
+    var showAppLockDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -119,6 +125,22 @@ fun SettingsScreen(
                                         }
                                     )
                                 }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Wallpaper, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Chat Wallpaper", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChatWallpaper.entries.forEach { wp ->
+                            FilterChip(
+                                selected = session.wallpaper == wp,
+                                onClick = { scope.launch { app.sessionManager.setWallpaper(wp) } },
+                                label = { Text(wp.label) }
                             )
                         }
                     }
@@ -226,6 +248,27 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable { showAppLockDialog = true }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Fingerprint, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("App Lock (4-Digit PIN)", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (session.appLockPin != null) "Enabled — tap to change or disable"
+                                    else "Protect Chellam with a private PIN",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .clickable(onClick = onOpenBlockedUsers)
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -290,6 +333,14 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+                TextButton(
+                    onClick = { showDeleteAccountDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, null, tint = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Delete Account Permanently", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -450,6 +501,84 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showUpdateMobileDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showAppLockDialog) {
+        var pinInput by remember { mutableStateOf("") }
+        var pinError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showAppLockDialog = false },
+            title = { Text("App Lock PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a 4-digit PIN to lock Chellam when opened.", style = MaterialTheme.typography.bodySmall)
+                    if (pinError != null) Text(pinError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { if (it.length <= 4) pinInput = it.filter(Char::isDigit) },
+                        label = { Text("4-digit PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pinInput.length != 4) {
+                        pinError = "PIN must be exactly 4 digits."
+                    } else {
+                        showAppLockDialog = false
+                        scope.launch {
+                            app.sessionManager.setAppLockPin(pinInput)
+                            snackbarHostState.showSnackbar("App Lock PIN saved!")
+                        }
+                    }
+                }) { Text("Save PIN", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                Row {
+                    if (session.appLockPin != null) {
+                        TextButton(onClick = {
+                            showAppLockDialog = false
+                            scope.launch {
+                                app.sessionManager.setAppLockPin(null)
+                                snackbarHostState.showSnackbar("App Lock disabled.")
+                            }
+                        }) { Text("Disable", color = MaterialTheme.colorScheme.error) }
+                    }
+                    TextButton(onClick = { showAppLockDialog = false }) { Text("Cancel") }
+                }
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            title = { Text("Delete account permanently?") },
+            text = { Text("This deletes your account, profile, and chats permanently. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteAccountDialog = false
+                    scope.launch {
+                        when (val res = app.authRepository.deleteAccount()) {
+                            is ResultState.Success -> {
+                                app.localCacheManager.clearAll()
+                                onLoggedOut()
+                            }
+                            is ResultState.Error -> snackbarHostState.showSnackbar(res.message)
+                            else -> Unit
+                        }
+                    }
+                }) {
+                    Text("Delete Forever", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) { Text("Cancel") }
             }
         )
     }

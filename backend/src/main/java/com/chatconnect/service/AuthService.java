@@ -176,7 +176,9 @@ public class AuthService {
                 user.getLastSeen(),
                 user.getCreatedAt(),
                 false,
-                false
+                false,
+                user.getAvatarUrl(),
+                user.getBio()
         );
         return new AuthResponse(token.token(), "Bearer", token.expiresAt(), userResponse);
     }
