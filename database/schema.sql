@@ -141,3 +141,32 @@ CREATE TABLE IF NOT EXISTS stored_media (
     created_at   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     CONSTRAINT pk_stored_media PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 9. Per-User "Delete for Me" Message Visibility
+CREATE TABLE IF NOT EXISTS message_deletions (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    message_id BIGINT       NOT NULL,
+    user_id    BIGINT       NOT NULL,
+    deleted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_message_deletions PRIMARY KEY (id),
+    CONSTRAINT uk_msg_deletion_msg_user UNIQUE (message_id, user_id),
+    CONSTRAINT fk_msg_deletion_message FOREIGN KEY (message_id)
+        REFERENCES messages (id) ON DELETE CASCADE,
+    CONSTRAINT fk_msg_deletion_user FOREIGN KEY (user_id)
+        REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 10. BCrypt-Hashed OTP Challenges (Forgot Password & Mobile Number Verification)
+CREATE TABLE IF NOT EXISTS otp_verifications (
+    id           BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id      BIGINT       NOT NULL,
+    purpose      VARCHAR(32)  NOT NULL,
+    target       VARCHAR(150) NOT NULL,
+    otp_hash     VARCHAR(100) NOT NULL,
+    attempts     INT          NOT NULL DEFAULT 0,
+    max_attempts INT          NOT NULL DEFAULT 5,
+    used         BOOLEAN      NOT NULL DEFAULT FALSE,
+    expires_at   TIMESTAMP(3) NOT NULL,
+    created_at   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_otp_verifications PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

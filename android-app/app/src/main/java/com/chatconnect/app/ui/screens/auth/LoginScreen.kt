@@ -55,6 +55,7 @@ fun LoginScreen(
     app: ChatConnectApp,
     onLoginSuccess: () -> Unit,
     onNavigateToRegister: () -> Unit,
+    onNavigateToForgotPassword: () -> Unit,
     onNavigateToServerSettings: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -169,7 +170,13 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onNavigateToForgotPassword) {
+                    Text("Forgot password?", fontWeight = FontWeight.Medium)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
 
             Button(
                 onClick = ::submit,

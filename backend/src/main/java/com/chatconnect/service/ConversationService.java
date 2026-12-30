@@ -15,6 +15,7 @@ import com.chatconnect.repository.ConversationRepository;
 import com.chatconnect.repository.MessageRepository;
 import com.chatconnect.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -191,7 +192,9 @@ public class ConversationService {
         );
 
         MessageResponse lastMessage = messageRepository
-                .findFirstByConversationIdOrderByCreatedAtDescIdDesc(conversation.getId())
+                .findLatestVisibleForUser(conversation.getId(), currentUserId, PageRequest.of(0, 1))
+                .stream()
+                .findFirst()
                 .map(MessageResponse::from)
                 .orElse(null);
 

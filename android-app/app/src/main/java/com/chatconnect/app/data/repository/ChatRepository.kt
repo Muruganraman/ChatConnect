@@ -147,8 +147,8 @@ class ChatRepository(private val networkModule: NetworkModule) {
         networkModule.apiService().markConversationRead(conversationId)
     }
 
-    suspend fun deleteMessage(messageId: Long): ResultState<Unit> = safeVoidCall {
-        networkModule.apiService().deleteMessage(messageId)
+    suspend fun deleteMessage(messageId: Long, scope: String = "everyone"): ResultState<Unit> = safeVoidCall {
+        networkModule.apiService().deleteMessage(messageId, scope)
     }
 
     suspend fun getBlockedUsers(): ResultState<List<UserDto>> = safeCall {

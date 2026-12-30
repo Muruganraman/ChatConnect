@@ -1,8 +1,10 @@
 package com.chatconnect.service;
 
 import com.chatconnect.dto.user.UserResponse;
+import com.chatconnect.entity.OtpVerification;
 import com.chatconnect.entity.User;
 import com.chatconnect.exception.BadRequestException;
+import com.chatconnect.exception.ConflictException;
 import com.chatconnect.exception.ResourceNotFoundException;
 import com.chatconnect.repository.BlockedUserRepository;
 import com.chatconnect.repository.UserRepository;
@@ -17,13 +19,16 @@ public class UserService {
     private final UserRepository userRepository;
     private final BlockedUserRepository blockedUserRepository;
     private final PresenceService presenceService;
+    private final OtpService otpService;
 
     public UserService(UserRepository userRepository,
                        BlockedUserRepository blockedUserRepository,
-                       PresenceService presenceService) {
+                       PresenceService presenceService,
+                       OtpService otpService) {
         this.userRepository = userRepository;
         this.blockedUserRepository = blockedUserRepository;
         this.presenceService = presenceService;
+        this.otpService = otpService;
     }
 
     @Transactional(readOnly = true)
@@ -63,6 +68,39 @@ public class UserService {
             return getMe(currentUserId);
         }
         return toPublicUserResponse(user, currentUserId);
+    }
+
+    @Transactional
+    public String requestMobileUpdateOtp(Long currentUserId, String rawNewMobile) {
+        String mobile = rawNewMobile.trim();
+        User user = getUserEntity(currentUserId);
+        if (mobile.equals(user.getMobileNumber())) {
+            throw new BadRequestException("SAME_MOBILE", "This is already your current mobile number.");
+        }
+        if (userRepository.existsByMobileNumber(mobile)) {
+            throw new ConflictException("This mobile number is already linked to another account.");
+        }
+        otpService.issueAndSendOtp(
+                currentUserId,
+                OtpVerification.PURPOSE_MOBILE_UPDATE,
+                null,
+                mobile,
+                true
+        );
+        return "OTP sent via SMS to " + mobile + ". Valid for 10 minutes.";
+    }
+
+    @Transactional
+    public UserResponse verifyAndUpdateMobile(Long currentUserId, String rawNewMobile, String otp) {
+        String mobile = rawNewMobile.trim();
+        User user = getUserEntity(currentUserId);
+        if (userRepository.existsByMobileNumber(mobile) && !mobile.equals(user.getMobileNumber())) {
+            throw new ConflictException("This mobile number is already linked to another account.");
+        }
+        otpService.verifyOtpForUser(currentUserId, OtpVerification.PURPOSE_MOBILE_UPDATE, mobile, otp);
+        user.setMobileNumber(mobile);
+        userRepository.save(user);
+        return getMe(currentUserId);
     }
 
     public User getUserEntity(Long userId) {

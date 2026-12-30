@@ -19,7 +19,9 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,11 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.chatconnect.app.BuildConfig
 import com.chatconnect.app.ChatConnectApp
 import com.chatconnect.app.data.local.SessionState
 import com.chatconnect.app.data.local.ThemeMode
+import com.chatconnect.app.util.ResultState
 import com.chatconnect.app.util.ValidationUtils
 import kotlinx.coroutines.launch
 
@@ -68,6 +72,8 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var serverUrlInput by remember(session.serverBaseUrl) { mutableStateOf(session.serverBaseUrl) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showUpdateMobileDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -176,24 +182,66 @@ fun SettingsScreen(
             // Privacy & Blocking
             if (session.isAuthenticated) {
                 Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenBlockedUsers)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Blocked Users", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Manage accounts you have blocked",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showChangePasswordDialog = true }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Change Password", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Update your account password securely",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showUpdateMobileDialog = true }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PhoneAndroid, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Update Mobile Number (OTP)", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Verify new number with SMS OTP before updating",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenBlockedUsers)
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Blocked Users", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Manage accounts you have blocked",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -267,6 +315,141 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        var currentPwd by remember { mutableStateOf("") }
+        var newPwd by remember { mutableStateOf("") }
+        var dialogError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showChangePasswordDialog = false },
+            title = { Text("Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (dialogError != null) {
+                        Text(dialogError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(
+                        value = currentPwd,
+                        onValueChange = { currentPwd = it },
+                        label = { Text("Current password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPwd,
+                        onValueChange = { newPwd = it },
+                        label = { Text("New password (min 8 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (newPwd.length < 8) {
+                            dialogError = "New password must be at least 8 characters."
+                            return@TextButton
+                        }
+                        scope.launch {
+                            when (val res = app.authRepository.changePassword(currentPwd, newPwd)) {
+                                is ResultState.Success -> {
+                                    showChangePasswordDialog = false
+                                    app.authRepository.logout()
+                                    onLoggedOut()
+                                }
+                                is ResultState.Error -> dialogError = res.message
+                                else -> Unit
+                            }
+                        }
+                    }
+                ) { Text("Update", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePasswordDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showUpdateMobileDialog) {
+        var newMobile by remember { mutableStateOf("") }
+        var otpCode by remember { mutableStateOf("") }
+        var otpSent by remember { mutableStateOf(false) }
+        var dialogError by remember { mutableStateOf<String?>(null) }
+        var dialogInfo by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showUpdateMobileDialog = false },
+            title = { Text("Update Mobile (OTP)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Your mobile number will only update after verifying the 6-digit SMS OTP.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (dialogError != null) {
+                        Text(dialogError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (dialogInfo != null) {
+                        Text(dialogInfo!!, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(
+                        value = newMobile,
+                        onValueChange = { newMobile = it },
+                        label = { Text("New mobile (e.g. +919876543210)") },
+                        enabled = !otpSent,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (otpSent) {
+                        OutlinedTextField(
+                            value = otpCode,
+                            onValueChange = { if (it.length <= 6) otpCode = it.filter(Char::isDigit) },
+                            label = { Text("6-digit SMS OTP") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dialogError = null
+                        dialogInfo = null
+                        if (!otpSent) {
+                            scope.launch {
+                                when (val res = app.authRepository.requestMobileOtp(newMobile)) {
+                                    is ResultState.Success -> {
+                                        otpSent = true
+                                        dialogInfo = res.data
+                                    }
+                                    is ResultState.Error -> dialogError = res.message
+                                    else -> Unit
+                                }
+                            }
+                        } else {
+                            scope.launch {
+                                when (val res = app.authRepository.verifyMobileOtp(newMobile, otpCode)) {
+                                    is ResultState.Success -> {
+                                        showUpdateMobileDialog = false
+                                        snackbarHostState.showSnackbar("Mobile number verified and updated!")
+                                    }
+                                    is ResultState.Error -> dialogError = res.message
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
+                ) { Text(if (otpSent) "Verify & Save" else "Send OTP", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdateMobileDialog = false }) { Text("Cancel") }
             }
         )
     }

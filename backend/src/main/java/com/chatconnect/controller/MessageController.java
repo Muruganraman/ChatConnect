@@ -64,9 +64,12 @@ public class MessageController {
     }
 
     @DeleteMapping("/messages/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteMessage(@PathVariable("id") Long messageId) {
+    public ResponseEntity<ApiResponse<Void>> deleteMessage(
+            @PathVariable("id") Long messageId,
+            @RequestParam(name = "scope", defaultValue = "everyone") String scope) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        messageService.deleteOwnMessage(messageId, currentUserId);
-        return ResponseEntity.ok(ApiResponse.okMessage("Message deleted."));
+        messageService.deleteMessage(messageId, currentUserId, scope);
+        String msg = "me".equalsIgnoreCase(scope) ? "Message deleted for you." : "Message deleted for everyone.";
+        return ResponseEntity.ok(ApiResponse.okMessage(msg));
     }
 }

@@ -744,31 +744,64 @@ fun PrivateChatScreen(
         }
     }
 
-    // Delete Own Message Confirmation Dialog
+    // Delete Message Dialog (Delete for Me / Delete for Everyone)
     messageToDelete?.let { target ->
+        val isOwnMessage = target.senderId == currentUserId
         AlertDialog(
             onDismissRequest = { messageToDelete = null },
             title = { Text("Delete message?") },
-            text = { Text("This will permanently remove your message for both participants.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        messageToDelete = null
-                        scope.launch {
-                            when (val result = app.chatRepository.deleteMessage(target.id)) {
-                                is ResultState.Success -> {
-                                    messages = messages.filterNot { it.id == target.id }
-                                    app.localCacheManager.saveMessages(conversationId, messages)
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isOwnMessage) "Choose whether to remove this message just for you or for both participants."
+                        else "This message will be removed only from your chat."
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    if (isOwnMessage) {
+                        TextButton(
+                            onClick = {
+                                messageToDelete = null
+                                scope.launch {
+                                    when (val result = app.chatRepository.deleteMessage(target.id, scope = "everyone")) {
+                                        is ResultState.Success -> {
+                                            messages = messages.filterNot { it.id == target.id }
+                                            app.localCacheManager.saveMessages(conversationId, messages)
+                                        }
+                                        is ResultState.Error -> snackbarHostState.showSnackbar(result.message)
+                                        else -> Unit
+                                    }
                                 }
-                                is ResultState.Error -> snackbarHostState.showSnackbar(result.message)
-                                else -> Unit
-                            }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Delete for everyone",
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                    TextButton(
+                        onClick = {
+                            messageToDelete = null
+                            scope.launch {
+                                when (val result = app.chatRepository.deleteMessage(target.id, scope = "me")) {
+                                    is ResultState.Success -> {
+                                        messages = messages.filterNot { it.id == target.id }
+                                        app.localCacheManager.saveMessages(conversationId, messages)
+                                    }
+                                    is ResultState.Error -> snackbarHostState.showSnackbar(result.message)
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Delete for me", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             },
+            confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { messageToDelete = null }) { Text("Cancel") }
             }

@@ -18,10 +18,37 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
             SELECT m FROM Message m
             JOIN FETCH m.sender
             WHERE m.conversation.id = :conversationId
+              AND NOT EXISTS (
+                  SELECT 1 FROM MessageDeletion md
+                  WHERE md.message.id = m.id AND md.user.id = :userId
+              )
             ORDER BY m.createdAt DESC, m.id DESC
             """,
-            countQuery = "SELECT COUNT(m) FROM Message m WHERE m.conversation.id = :conversationId")
-    Page<Message> findByConversationIdOrderByNewest(@Param("conversationId") Long conversationId, Pageable pageable);
+            countQuery = """
+            SELECT COUNT(m) FROM Message m
+            WHERE m.conversation.id = :conversationId
+              AND NOT EXISTS (
+                  SELECT 1 FROM MessageDeletion md
+                  WHERE md.message.id = m.id AND md.user.id = :userId
+              )
+            """)
+    Page<Message> findByConversationIdOrderByNewestForUser(@Param("conversationId") Long conversationId,
+                                                           @Param("userId") Long userId,
+                                                           Pageable pageable);
+
+    @Query("""
+            SELECT m FROM Message m
+            JOIN FETCH m.sender
+            WHERE m.conversation.id = :conversationId
+              AND NOT EXISTS (
+                  SELECT 1 FROM MessageDeletion md
+                  WHERE md.message.id = m.id AND md.user.id = :userId
+              )
+            ORDER BY m.createdAt DESC, m.id DESC
+            """)
+    List<Message> findLatestVisibleForUser(@Param("conversationId") Long conversationId,
+                                           @Param("userId") Long userId,
+                                           Pageable pageable);
 
     Optional<Message> findFirstByConversationIdOrderByCreatedAtDescIdDesc(Long conversationId);
 
@@ -30,6 +57,10 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
             WHERE m.conversation.id = :conversationId
               AND m.sender.id <> :userId
               AND m.status <> com.chatconnect.entity.MessageStatus.READ
+              AND NOT EXISTS (
+                  SELECT 1 FROM MessageDeletion md
+                  WHERE md.message.id = m.id AND md.user.id = :userId
+              )
             """)
     long countUnreadMessages(@Param("conversationId") Long conversationId, @Param("userId") Long userId);
 

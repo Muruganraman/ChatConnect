@@ -23,6 +23,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.chatconnect.app.ChatConnectApp
 import com.chatconnect.app.data.local.SessionState
+import com.chatconnect.app.ui.screens.auth.ForgotPasswordScreen
 import com.chatconnect.app.ui.screens.auth.LoginScreen
 import com.chatconnect.app.ui.screens.auth.RegisterScreen
 import com.chatconnect.app.ui.screens.blocked.BlockedUsersScreen
@@ -132,7 +133,16 @@ fun ChatConnectNavHost(
                     }
                 },
                 onNavigateToRegister = { navController.navigate(Routes.REGISTER) },
+                onNavigateToForgotPassword = { navController.navigate(Routes.FORGOT_PASSWORD) },
                 onNavigateToServerSettings = { navController.navigate(Routes.SETTINGS) }
+            )
+        }
+
+        composable(Routes.FORGOT_PASSWORD) {
+            ForgotPasswordScreen(
+                app = app,
+                onNavigateBack = { navController.popBackStack() },
+                onResetSuccess = { navController.popBackStack() }
             )
         }
 

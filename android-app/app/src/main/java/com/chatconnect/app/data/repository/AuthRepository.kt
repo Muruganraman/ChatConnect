@@ -3,8 +3,13 @@ package com.chatconnect.app.data.repository
 import com.chatconnect.app.data.local.SessionManager
 import com.chatconnect.app.data.model.ApiEnvelope
 import com.chatconnect.app.data.model.AuthResponse
+import com.chatconnect.app.data.model.ChangePasswordRequest
+import com.chatconnect.app.data.model.ForgotPasswordRequest
 import com.chatconnect.app.data.model.LoginRequest
+import com.chatconnect.app.data.model.MobileOtpRequest
+import com.chatconnect.app.data.model.MobileVerifyRequest
 import com.chatconnect.app.data.model.RegisterRequest
+import com.chatconnect.app.data.model.ResetPasswordRequest
 import com.chatconnect.app.data.model.UserDto
 import com.chatconnect.app.data.remote.ChatWebSocketClient
 import com.chatconnect.app.data.remote.NetworkModule
@@ -115,5 +120,83 @@ class AuthRepository(
         runCatching { networkModule.apiService().logout() }
         webSocketClient.disconnect()
         sessionManager.clearSession()
+    }
+
+    suspend fun requestPasswordResetOtp(identifier: String): ResultState<String> {
+        return try {
+            val response = networkModule.apiService().requestPasswordReset(ForgotPasswordRequest(identifier.trim()))
+            if (response.isSuccessful) {
+                ResultState.Success(response.body()?.message ?: "OTP sent.")
+            } else {
+                val (code, msg) = errorParser.parseError(response)
+                ResultState.Error(msg, code)
+            }
+        } catch (ex: Exception) {
+            ResultState.Error(errorParser.parseThrowable(ex))
+        }
+    }
+
+    suspend fun resetPasswordWithOtp(identifier: String, otp: String, newPassword: String): ResultState<String> {
+        return try {
+            val response = networkModule.apiService().resetPassword(
+                ResetPasswordRequest(identifier.trim(), otp.trim(), newPassword)
+            )
+            if (response.isSuccessful) {
+                ResultState.Success(response.body()?.message ?: "Password reset successful.")
+            } else {
+                val (code, msg) = errorParser.parseError(response)
+                ResultState.Error(msg, code)
+            }
+        } catch (ex: Exception) {
+            ResultState.Error(errorParser.parseThrowable(ex))
+        }
+    }
+
+    suspend fun changePassword(currentPassword: String, newPassword: String): ResultState<String> {
+        return try {
+            val response = networkModule.apiService().changePassword(
+                ChangePasswordRequest(currentPassword, newPassword)
+            )
+            if (response.isSuccessful) {
+                ResultState.Success(response.body()?.message ?: "Password changed.")
+            } else {
+                val (code, msg) = errorParser.parseError(response)
+                ResultState.Error(msg, code)
+            }
+        } catch (ex: Exception) {
+            ResultState.Error(errorParser.parseThrowable(ex))
+        }
+    }
+
+    suspend fun requestMobileOtp(newMobileNumber: String): ResultState<String> {
+        return try {
+            val response = networkModule.apiService().requestMobileOtp(MobileOtpRequest(newMobileNumber.trim()))
+            if (response.isSuccessful) {
+                ResultState.Success(response.body()?.message ?: "OTP sent via SMS.")
+            } else {
+                val (code, msg) = errorParser.parseError(response)
+                ResultState.Error(msg, code)
+            }
+        } catch (ex: Exception) {
+            ResultState.Error(errorParser.parseThrowable(ex))
+        }
+    }
+
+    suspend fun verifyMobileOtp(newMobileNumber: String, otp: String): ResultState<UserDto> {
+        return try {
+            val response = networkModule.apiService().verifyMobileOtp(
+                MobileVerifyRequest(newMobileNumber.trim(), otp.trim())
+            )
+            val body = response.body()
+            if (response.isSuccessful && body?.data != null) {
+                sessionManager.updateCurrentUser(body.data)
+                ResultState.Success(body.data)
+            } else {
+                val (code, msg) = errorParser.parseError(response)
+                ResultState.Error(msg, code)
+            }
+        } catch (ex: Exception) {
+            ResultState.Error(errorParser.parseThrowable(ex))
+        }
     }
 }

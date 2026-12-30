@@ -1,12 +1,17 @@
 package com.chatconnect.controller;
 
 import com.chatconnect.dto.ApiResponse;
+import com.chatconnect.dto.user.MobileOtpRequest;
+import com.chatconnect.dto.user.MobileVerifyRequest;
 import com.chatconnect.dto.user.UserResponse;
 import com.chatconnect.security.SecurityUtils;
 import com.chatconnect.service.UserService;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +32,20 @@ public class UserController {
     public ResponseEntity<ApiResponse<UserResponse>> getMe() {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.ok(userService.getMe(currentUserId)));
+    }
+
+    @PostMapping("/me/mobile/request-otp")
+    public ResponseEntity<ApiResponse<Void>> requestMobileOtp(@Valid @RequestBody MobileOtpRequest request) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        String msg = userService.requestMobileUpdateOtp(currentUserId, request.newMobileNumber());
+        return ResponseEntity.ok(ApiResponse.okMessage(msg));
+    }
+
+    @PostMapping("/me/mobile/verify")
+    public ResponseEntity<ApiResponse<UserResponse>> verifyMobileOtp(@Valid @RequestBody MobileVerifyRequest request) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        UserResponse updated = userService.verifyAndUpdateMobile(currentUserId, request.newMobileNumber(), request.otp());
+        return ResponseEntity.ok(ApiResponse.ok("Mobile number updated successfully.", updated));
     }
 
     @GetMapping("/search")

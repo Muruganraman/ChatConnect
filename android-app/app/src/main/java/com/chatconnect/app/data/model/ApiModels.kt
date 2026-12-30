@@ -214,3 +214,27 @@ data class BlockUpdateDto(
     val blockedUserId: Long,
     val blocked: Boolean
 )
+
+data class ForgotPasswordRequest(
+    val identifier: String
+)
+
+data class ResetPasswordRequest(
+    val identifier: String,
+    val otp: String,
+    val newPassword: String
+)
+
+data class ChangePasswordRequest(
+    val currentPassword: String,
+    val newPassword: String
+)
+
+data class MobileOtpRequest(
+    val newMobileNumber: String
+)
+
+data class MobileVerifyRequest(
+    val newMobileNumber: String,
+    val otp: String
+)

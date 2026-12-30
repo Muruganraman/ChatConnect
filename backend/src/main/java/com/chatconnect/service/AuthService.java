@@ -1,10 +1,15 @@
 package com.chatconnect.service;
 
 import com.chatconnect.dto.auth.AuthResponse;
+import com.chatconnect.dto.auth.ChangePasswordRequest;
+import com.chatconnect.dto.auth.ForgotPasswordRequest;
 import com.chatconnect.dto.auth.LoginRequest;
 import com.chatconnect.dto.auth.RegisterRequest;
+import com.chatconnect.dto.auth.ResetPasswordRequest;
 import com.chatconnect.dto.user.UserResponse;
+import com.chatconnect.entity.OtpVerification;
 import com.chatconnect.entity.User;
+import com.chatconnect.exception.BadRequestException;
 import com.chatconnect.exception.ConflictException;
 import com.chatconnect.exception.UnauthorizedException;
 import com.chatconnect.repository.UserRepository;
@@ -29,17 +34,20 @@ public class AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final PresenceService presenceService;
     private final WebSocketSessionRegistry sessionRegistry;
+    private final OtpService otpService;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider jwtTokenProvider,
                        PresenceService presenceService,
-                       WebSocketSessionRegistry sessionRegistry) {
+                       WebSocketSessionRegistry sessionRegistry,
+                       OtpService otpService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
         this.presenceService = presenceService;
         this.sessionRegistry = sessionRegistry;
+        this.otpService = otpService;
     }
 
     @Transactional
@@ -100,6 +108,62 @@ public class AuthService {
         sessionRegistry.closeAllSessions(currentUserId);
         presenceService.handleUserOffline(currentUserId);
         log.info("Logged out user id={}", currentUserId);
+    }
+
+    @Transactional
+    public String requestPasswordResetOtp(ForgotPasswordRequest request) {
+        User user = resolveUserByIdentifier(request.identifier());
+        if (user == null) {
+            throw new BadRequestException("ACCOUNT_NOT_FOUND", "No account found with that email or mobile number.");
+        }
+        String channel = otpService.issueAndSendOtp(
+                user.getId(),
+                OtpVerification.PURPOSE_PASSWORD_RESET,
+                user.getEmail(),
+                user.getMobileNumber(),
+                false
+        );
+        return "OTP sent to your registered " + channel + ". Valid for 10 minutes.";
+    }
+
+    @Transactional
+    public void resetPasswordWithOtp(ResetPasswordRequest request) {
+        User user = resolveUserByIdentifier(request.identifier());
+        if (user == null) {
+            throw new BadRequestException("ACCOUNT_NOT_FOUND", "No account found with that email or mobile number.");
+        }
+        otpService.verifyPasswordResetOtp(user.getId(), user.getEmail(), user.getMobileNumber(), request.otp());
+        user.setPassword(passwordEncoder.encode(request.newPassword()));
+        user.incrementTokenVersion();
+        user.setLastSeen(Instant.now());
+        userRepository.save(user);
+        sessionRegistry.closeAllSessions(user.getId());
+        log.info("Password reset via OTP for user id={}", user.getId());
+    }
+
+    @Transactional
+    public void changePassword(Long currentUserId, ChangePasswordRequest request) {
+        User user = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new UnauthorizedException("User not found."));
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+            throw new BadRequestException("INVALID_CURRENT_PASSWORD", "Current password is incorrect.");
+        }
+        user.setPassword(passwordEncoder.encode(request.newPassword()));
+        user.incrementTokenVersion();
+        userRepository.save(user);
+        sessionRegistry.closeAllSessions(user.getId());
+        log.info("Password changed for user id={}", user.getId());
+    }
+
+    private User resolveUserByIdentifier(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.contains("@")) {
+            return userRepository.findByEmailIgnoreCase(trimmed.toLowerCase(Locale.ROOT)).orElse(null);
+        }
+        return userRepository.findByMobileNumber(trimmed).orElse(null);
     }
 
     private AuthResponse toAuthResponse(User user, JwtTokenProvider.GeneratedToken token) {

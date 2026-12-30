@@ -89,7 +89,7 @@ fun MessageBubble(
                 .combinedClickable(
                     onClick = {},
                     onLongClick = {
-                        if (isMine && !message.isPendingLocal && onLongPressOwn != null) {
+                        if (!message.isPendingLocal && onLongPressOwn != null) {
                             onLongPressOwn(message)
                         }
                     }

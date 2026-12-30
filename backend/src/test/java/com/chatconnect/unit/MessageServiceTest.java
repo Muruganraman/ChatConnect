@@ -6,6 +6,7 @@ import com.chatconnect.entity.User;
 import com.chatconnect.exception.BadRequestException;
 import com.chatconnect.exception.ForbiddenException;
 import com.chatconnect.repository.BlockedUserRepository;
+import com.chatconnect.repository.MessageDeletionRepository;
 import com.chatconnect.repository.MessageRepository;
 import com.chatconnect.repository.UserRepository;
 import com.chatconnect.service.ConversationService;
@@ -27,6 +28,7 @@ import static org.mockito.Mockito.when;
 class MessageServiceTest {
 
     @Mock private MessageRepository messageRepository;
+    @Mock private MessageDeletionRepository messageDeletionRepository;
     @Mock private UserRepository userRepository;
     @Mock private BlockedUserRepository blockedUserRepository;
     @Mock private ConversationService conversationService;
@@ -37,7 +39,7 @@ class MessageServiceTest {
     @BeforeEach
     void setUp() {
         messageService = new MessageService(
-                messageRepository, userRepository, blockedUserRepository, conversationService, eventPublisher
+                messageRepository, messageDeletionRepository, userRepository, blockedUserRepository, conversationService, eventPublisher
         );
     }
 

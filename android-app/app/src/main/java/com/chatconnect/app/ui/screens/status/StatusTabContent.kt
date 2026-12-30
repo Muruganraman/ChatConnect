@@ -1,7 +1,6 @@
 package com.chatconnect.app.ui.screens.status
 
 import android.net.Uri
-import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -9,16 +8,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,6 +48,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,9 +77,10 @@ import com.chatconnect.app.ui.components.EmptyStateView
 import com.chatconnect.app.ui.components.ErrorBanner
 import com.chatconnect.app.ui.components.LoadingView
 import com.chatconnect.app.ui.components.UserAvatar
-import com.chatconnect.app.ui.theme.OnlineGreen
+import com.chatconnect.app.ui.theme.EmeraldPrimaryDark
 import com.chatconnect.app.util.ResultState
 import com.chatconnect.app.util.TimeFormatter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val statusBgOptions = listOf(
@@ -100,7 +106,7 @@ fun StatusTabContent(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var showTextDialog by remember { mutableStateOf(false) }
-    var viewingStatus by remember { mutableStateOf<StatusDto?>(null) }
+    var activeStoryUserId by remember { mutableStateOf<Long?>(null) }
 
     fun loadStatuses() {
         scope.launch {
@@ -167,8 +173,14 @@ fun StatusTabContent(
         }
     }
 
-    val myStatuses = statuses.filter { it.userId == currentUserId }
-    val peerStatuses = statuses.filter { it.userId != currentUserId }
+    // Oldest-first ordering inside each user's story reel (matches WhatsApp)
+    val myStatuses = statuses.filter { it.userId == currentUserId }.sortedBy { it.createdAt }
+    val peerGroups = statuses
+        .filter { it.userId != currentUserId }
+        .groupBy { it.userId }
+        .values
+        .map { it.sortedBy { s -> s.createdAt } }
+        .sortedByDescending { it.last().createdAt }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (isUploading) {
@@ -186,7 +198,7 @@ fun StatusTabContent(
                 .fillMaxWidth()
                 .clickable {
                     if (myStatuses.isNotEmpty()) {
-                        viewingStatus = myStatuses.first()
+                        activeStoryUserId = currentUserId
                     } else {
                         showTextDialog = true
                     }
@@ -200,7 +212,7 @@ fun StatusTabContent(
                     .clip(CircleShape)
                     .border(
                         width = 2.5.dp,
-                        color = if (myStatuses.isNotEmpty()) OnlineGreen else MaterialTheme.colorScheme.outline,
+                        color = if (myStatuses.isNotEmpty()) EmeraldPrimaryDark else MaterialTheme.colorScheme.outline,
                         shape = CircleShape
                     )
                     .padding(3.dp)
@@ -217,7 +229,7 @@ fun StatusTabContent(
                 Text("My Status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
                     text = if (myStatuses.isEmpty()) "Tap to share a private 24h update"
-                    else "${myStatuses.size} active • ${myStatuses.first().viewCount} view(s)",
+                    else "${myStatuses.size} update(s) • Tap to view",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -236,7 +248,7 @@ fun StatusTabContent(
                 Icon(
                     Icons.Rounded.AddPhotoAlternate,
                     contentDescription = "Post photo or video status",
-                    tint = MaterialTheme.colorScheme.secondary
+                    tint = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -244,7 +256,7 @@ fun StatusTabContent(
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
         Text(
-            text = "Private Updates (24h)",
+            text = "Recent Updates (24h)",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -252,65 +264,56 @@ fun StatusTabContent(
 
         when {
             isLoading -> LoadingView("Loading statuses...")
-            peerStatuses.isEmpty() -> EmptyStateView(
+            peerGroups.isEmpty() -> EmptyStateView(
                 icon = Icons.Rounded.Add,
                 title = "No partner status yet",
                 subtitle = "Statuses shared by you and your private chat partner disappear after 24 hours."
             )
             else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(peerStatuses, key = { it.id }) { status ->
+                items(peerGroups, key = { it.first().userId }) { userStatuses ->
+                    val latest = userStatuses.last()
+                    val hasUnviewed = userStatuses.any { !it.viewedByMe }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                viewingStatus = status
-                                if (!status.viewedByMe) {
-                                    scope.launch {
-                                        app.chatRepository.markStatusViewed(status.id)
-                                        statuses = statuses.map {
-                                            if (it.id == status.id) it.copy(viewedByMe = true) else it
-                                        }
-                                    }
-                                }
-                            }
+                            .clickable { activeStoryUserId = latest.userId }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(56.dp)
                                 .clip(CircleShape)
                                 .border(
                                     width = 2.5.dp,
-                                    color = if (!status.viewedByMe) Color(0xFFE11D48) else MaterialTheme.colorScheme.outline,
+                                    color = if (hasUnviewed) EmeraldPrimaryDark else MaterialTheme.colorScheme.outline,
                                     shape = CircleShape
                                 )
                                 .padding(3.dp)
                         ) {
                             UserAvatar(
-                                username = status.username,
+                                username = latest.username,
                                 online = false,
                                 showOnlineIndicator = false,
-                                size = 48.dp
+                                size = 50.dp
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(status.username, style = MaterialTheme.typography.titleMedium)
-                            val label = when (status.statusType) {
-                                MessageType.IMAGE -> "Photo status"
-                                MessageType.VIDEO -> "Video status"
-                                MessageType.TEXT -> status.caption.orEmpty()
-                            }
                             Text(
-                                text = "$label • ${TimeFormatter.formatMessageTime(status.createdAt)}",
+                                text = latest.username,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (hasUnviewed) FontWeight.Bold else FontWeight.Medium
+                            )
+                            Text(
+                                text = "${userStatuses.size} update(s) • ${TimeFormatter.formatMessageTime(latest.createdAt)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(start = 82.dp, end = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(start = 84.dp, end = 16.dp))
                 }
             }
         }
@@ -380,39 +383,107 @@ fun StatusTabContent(
         )
     }
 
-    viewingStatus?.let { status ->
-        val isMine = status.userId == currentUserId
-        StatusViewerDialog(
-            status = status,
-            isMine = isMine,
-            onDelete = {
-                scope.launch {
-                    when (val res = app.chatRepository.deleteStatus(status.id)) {
-                        is ResultState.Success -> {
-                            statuses = statuses.filterNot { it.id == status.id }
+    activeStoryUserId?.let { storyUserId ->
+        val storyList = if (storyUserId == currentUserId) {
+            myStatuses
+        } else {
+            peerGroups.firstOrNull { it.firstOrNull()?.userId == storyUserId }.orEmpty()
+        }
+        if (storyList.isEmpty()) {
+            activeStoryUserId = null
+        } else {
+            StoryReelViewerDialog(
+                stories = storyList,
+                isMine = storyUserId == currentUserId,
+                onMarkViewed = { target ->
+                    if (!target.viewedByMe && target.userId != currentUserId) {
+                        scope.launch {
+                            app.chatRepository.markStatusViewed(target.id)
+                            statuses = statuses.map {
+                                if (it.id == target.id) it.copy(viewedByMe = true) else it
+                            }
                             app.localCacheManager.saveStatuses(statuses)
-                            viewingStatus = null
                         }
-                        is ResultState.Error -> errorMessage = res.message
-                        else -> Unit
                     }
-                }
-            },
-            onDismiss = { viewingStatus = null }
-        )
+                },
+                onDelete = { target ->
+                    scope.launch {
+                        when (val res = app.chatRepository.deleteStatus(target.id)) {
+                            is ResultState.Success -> {
+                                val updated = statuses.filterNot { it.id == target.id }
+                                statuses = updated
+                                app.localCacheManager.saveStatuses(updated)
+                                if (updated.none { it.userId == storyUserId }) {
+                                    activeStoryUserId = null
+                                }
+                            }
+                            is ResultState.Error -> errorMessage = res.message
+                            else -> Unit
+                        }
+                    }
+                },
+                onDismiss = { activeStoryUserId = null }
+            )
+        }
     }
 }
 
+/**
+ * WhatsApp-style story reel viewer:
+ * - Segmented progress bars at the top (1 bar per status)
+ * - Auto-advances every 5s for text/photo; video advances on completion
+ * - Tap right half for Next status, tap left half for Previous status
+ */
 @Composable
-private fun StatusViewerDialog(
-    status: StatusDto,
+private fun StoryReelViewerDialog(
+    stories: List<StatusDto>,
     isMine: Boolean,
-    onDelete: () -> Unit,
+    onMarkViewed: (StatusDto) -> Unit,
+    onDelete: (StatusDto) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val initialIndex = remember(stories.firstOrNull()?.userId) {
+        if (isMine) 0 else stories.indexOfFirst { !it.viewedByMe }.takeIf { it >= 0 } ?: 0
+    }
+    var currentIndex by remember(stories.firstOrNull()?.userId) { mutableIntStateOf(initialIndex) }
+    if (currentIndex >= stories.size) {
+        currentIndex = (stories.size - 1).coerceAtLeast(0)
+    }
+    val status = stories[currentIndex]
+    var progress by remember(status.id) { mutableFloatStateOf(0f) }
+
+    fun goNext() {
+        if (currentIndex < stories.lastIndex) {
+            currentIndex += 1
+        } else {
+            onDismiss()
+        }
+    }
+
+    fun goPrevious() {
+        if (currentIndex > 0) {
+            currentIndex -= 1
+        } else {
+            progress = 0f
+        }
+    }
+
+    LaunchedEffect(status.id) {
+        onMarkViewed(status)
+        if (status.statusType != MessageType.VIDEO) {
+            val totalSteps = 50
+            val stepMs = 100L // 5 seconds total
+            for (step in 1..totalSteps) {
+                progress = step.toFloat() / totalSteps.toFloat()
+                delay(stepMs)
+            }
+            goNext()
+        }
+    }
+
     val bgColor = runCatching {
-        Color(android.graphics.Color.parseColor(status.backgroundColor ?: "#1D4ED8"))
-    }.getOrDefault(Color(0xFF1D4ED8))
+        Color(android.graphics.Color.parseColor(status.backgroundColor ?: "#059669"))
+    }.getOrDefault(Color(0xFF059669))
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -423,6 +494,7 @@ private fun StatusViewerDialog(
                 .fillMaxSize()
                 .background(if (status.statusType == MessageType.TEXT) bgColor else Color.Black)
         ) {
+            // Content
             when (status.statusType) {
                 MessageType.TEXT -> {
                     Text(
@@ -436,67 +508,127 @@ private fun StatusViewerDialog(
                     )
                 }
                 MessageType.IMAGE -> {
-                    SubcomposeAsyncImage(
-                        model = status.mediaUrl,
-                        contentDescription = "Status photo",
-                        contentScale = ContentScale.Fit,
-                        loading = {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = Color.White)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                MessageType.VIDEO -> {
-                    val videoUrl = status.mediaUrl
-                    if (!videoUrl.isNullOrBlank()) {
-                        AndroidView(
-                            factory = { ctx ->
-                                VideoView(ctx).apply {
-                                    val controller = MediaController(ctx)
-                                    controller.setAnchorView(this)
-                                    setMediaController(controller)
-                                    setVideoURI(Uri.parse(videoUrl))
-                                    setOnPreparedListener { it.start() }
+                    key(status.id) {
+                        SubcomposeAsyncImage(
+                            model = status.mediaUrl,
+                            contentDescription = "Status photo",
+                            contentScale = ContentScale.Fit,
+                            loading = {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = Color.White)
                                 }
                             },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
+                MessageType.VIDEO -> {
+                    val videoUrl = status.mediaUrl
+                    if (!videoUrl.isNullOrBlank()) {
+                        key(status.id) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    VideoView(ctx).apply {
+                                        setVideoURI(Uri.parse(videoUrl))
+                                        setOnPreparedListener { it.start() }
+                                        setOnCompletionListener { goNext() }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
             }
 
-            // Top bar
-            Row(
+            // Invisible Left / Right tap zones (WhatsApp navigation: tap right -> next, tap left -> previous)
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.35f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = ::goPrevious
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(0.65f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = ::goNext
+                        )
+                )
+            }
+
+            // Segmented Progress Bars + Header
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                UserAvatar(
-                    username = status.username,
-                    online = false,
-                    showOnlineIndicator = false,
-                    size = 38.dp
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(status.username, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        TimeFormatter.formatMessageTime(status.createdAt),
-                        color = Color.White.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-                if (isMine) {
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete status", tint = Color.White)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    stories.forEachIndexed { idx, _ ->
+                        val barValue = when {
+                            idx < currentIndex -> 1f
+                            idx == currentIndex -> if (status.statusType == MessageType.VIDEO) 0.5f else progress
+                            else -> 0f
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.White.copy(alpha = 0.35f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(barValue.coerceIn(0f, 1f))
+                                    .background(Color.White)
+                            )
+                        }
                     }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close status", tint = Color.White)
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    UserAvatar(
+                        username = status.username,
+                        online = false,
+                        showOnlineIndicator = false,
+                        size = 38.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(status.username, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${TimeFormatter.formatMessageTime(status.createdAt)} • ${currentIndex + 1}/${stories.size}",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    if (isMine) {
+                        IconButton(onClick = { onDelete(status) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete status", tint = Color.White)
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close status", tint = Color.White)
+                    }
                 }
             }
 

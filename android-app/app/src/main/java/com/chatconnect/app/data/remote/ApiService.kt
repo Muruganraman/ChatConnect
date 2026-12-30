@@ -2,14 +2,19 @@ package com.chatconnect.app.data.remote
 
 import com.chatconnect.app.data.model.ApiEnvelope
 import com.chatconnect.app.data.model.AuthResponse
+import com.chatconnect.app.data.model.ChangePasswordRequest
 import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.CreateConversationRequest
 import com.chatconnect.app.data.model.CreateStatusRequest
+import com.chatconnect.app.data.model.ForgotPasswordRequest
 import com.chatconnect.app.data.model.LoginRequest
 import com.chatconnect.app.data.model.MediaUploadDto
 import com.chatconnect.app.data.model.MessageDto
 import com.chatconnect.app.data.model.MessagePageDto
+import com.chatconnect.app.data.model.MobileOtpRequest
+import com.chatconnect.app.data.model.MobileVerifyRequest
 import com.chatconnect.app.data.model.RegisterRequest
+import com.chatconnect.app.data.model.ResetPasswordRequest
 import com.chatconnect.app.data.model.SendMessageRequest
 import com.chatconnect.app.data.model.StatusDto
 import com.chatconnect.app.data.model.UserDto
@@ -36,9 +41,24 @@ interface ApiService {
     @POST("api/auth/logout")
     suspend fun logout(): Response<ApiEnvelope<Unit>>
 
+    @POST("api/auth/forgot-password/request")
+    suspend fun requestPasswordReset(@Body request: ForgotPasswordRequest): Response<ApiEnvelope<Unit>>
+
+    @POST("api/auth/forgot-password/reset")
+    suspend fun resetPassword(@Body request: ResetPasswordRequest): Response<ApiEnvelope<Unit>>
+
+    @POST("api/auth/change-password")
+    suspend fun changePassword(@Body request: ChangePasswordRequest): Response<ApiEnvelope<Unit>>
+
     // Users
     @GET("api/users/me")
     suspend fun getMe(): Response<ApiEnvelope<UserDto>>
+
+    @POST("api/users/me/mobile/request-otp")
+    suspend fun requestMobileOtp(@Body request: MobileOtpRequest): Response<ApiEnvelope<Unit>>
+
+    @POST("api/users/me/mobile/verify")
+    suspend fun verifyMobileOtp(@Body request: MobileVerifyRequest): Response<ApiEnvelope<UserDto>>
 
     @GET("api/users/search")
     suspend fun searchUsers(@Query("query") query: String): Response<ApiEnvelope<List<UserDto>>>
@@ -78,7 +98,10 @@ interface ApiService {
     ): Response<ApiEnvelope<Unit>>
 
     @DELETE("api/messages/{id}")
-    suspend fun deleteMessage(@Path("id") messageId: Long): Response<ApiEnvelope<Unit>>
+    suspend fun deleteMessage(
+        @Path("id") messageId: Long,
+        @Query("scope") scope: String = "everyone"
+    ): Response<ApiEnvelope<Unit>>
 
     // Blocking
     @GET("api/users/blocked")

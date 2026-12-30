@@ -8,6 +8,7 @@ import com.chatconnect.dto.ws.WsEventType;
 import com.chatconnect.dto.ws.WsOutboundEvent;
 import com.chatconnect.entity.Conversation;
 import com.chatconnect.entity.Message;
+import com.chatconnect.entity.MessageDeletion;
 import com.chatconnect.entity.MessageStatus;
 import com.chatconnect.entity.MessageType;
 import com.chatconnect.entity.User;
@@ -15,6 +16,7 @@ import com.chatconnect.exception.BadRequestException;
 import com.chatconnect.exception.ForbiddenException;
 import com.chatconnect.exception.ResourceNotFoundException;
 import com.chatconnect.repository.BlockedUserRepository;
+import com.chatconnect.repository.MessageDeletionRepository;
 import com.chatconnect.repository.MessageRepository;
 import com.chatconnect.repository.UserRepository;
 import com.chatconnect.websocket.WebSocketEventPublisher;
@@ -32,17 +34,20 @@ public class MessageService {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final MessageRepository messageRepository;
+    private final MessageDeletionRepository messageDeletionRepository;
     private final UserRepository userRepository;
     private final BlockedUserRepository blockedUserRepository;
     private final ConversationService conversationService;
     private final WebSocketEventPublisher eventPublisher;
 
     public MessageService(MessageRepository messageRepository,
+                          MessageDeletionRepository messageDeletionRepository,
                           UserRepository userRepository,
                           BlockedUserRepository blockedUserRepository,
                           ConversationService conversationService,
                           WebSocketEventPublisher eventPublisher) {
         this.messageRepository = messageRepository;
+        this.messageDeletionRepository = messageDeletionRepository;
         this.userRepository = userRepository;
         this.blockedUserRepository = blockedUserRepository;
         this.conversationService = conversationService;
@@ -55,8 +60,9 @@ public class MessageService {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
 
-        Page<Message> result = messageRepository.findByConversationIdOrderByNewest(
+        Page<Message> result = messageRepository.findByConversationIdOrderByNewestForUser(
                 conversationId,
+                currentUserId,
                 PageRequest.of(safePage, safeSize)
         );
         List<MessageResponse> items = result.getContent().stream()
@@ -201,16 +207,35 @@ public class MessageService {
 
     @Transactional
     public void deleteOwnMessage(Long messageId, Long currentUserId) {
+        deleteMessage(messageId, currentUserId, "everyone");
+    }
+
+    /**
+     * Deletes a message either only for the caller ("me") or for both participants ("everyone").
+     * Only the message sender is permitted to delete for everyone.
+     */
+    @Transactional
+    public void deleteMessage(Long messageId, Long currentUserId, String scope) {
         Message message = messageRepository.findByIdWithSenderAndConversation(messageId)
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found."));
 
         Long conversationId = message.getConversation().getId();
         Long peerId = conversationService.assertParticipantAndGetPeerId(conversationId, currentUserId);
 
-        if (!message.getSender().getId().equals(currentUserId)) {
-            throw new ForbiddenException("NOT_MESSAGE_OWNER", "You can only delete your own messages.");
+        String normalizedScope = scope == null ? "everyone" : scope.trim().toLowerCase();
+        if ("me".equals(normalizedScope)) {
+            if (!messageDeletionRepository.existsByMessageIdAndUserId(messageId, currentUserId)) {
+                User user = userRepository.getReferenceById(currentUserId);
+                messageDeletionRepository.save(new MessageDeletion(message, user));
+            }
+            return;
         }
 
+        if (!message.getSender().getId().equals(currentUserId)) {
+            throw new ForbiddenException("NOT_MESSAGE_OWNER", "You can only delete your own messages for everyone.");
+        }
+
+        messageDeletionRepository.deleteAllByMessageId(messageId);
         messageRepository.delete(message);
 
         WsOutboundEvent deletedEvent = WsOutboundEvent.of(
