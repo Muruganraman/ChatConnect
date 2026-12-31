@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
 }
 
 val defaultBaseUrl = (project.findProperty("CHATCONNECT_BASE_URL") as String?)
@@ -17,8 +18,8 @@ android {
         applicationId = "com.chatconnect.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.3.0"
+        versionCode = 10
+        versionName = "2.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DEFAULT_BASE_URL", "\"$defaultBaseUrl\"")
@@ -100,6 +101,9 @@ dependencies {
 
     // Peer-to-peer WebRTC 1-to-1 audio & video calling
     implementation("io.getstream:stream-webrtc-android:1.3.10")
+
+    // Firebase Cloud Messaging (real closed-app push notifications & incoming call alerts)
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

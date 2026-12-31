@@ -102,6 +102,7 @@ public class AuthService {
     public void logout(Long currentUserId) {
         userRepository.findById(currentUserId).ifPresent(user -> {
             user.incrementTokenVersion();
+            user.setFcmToken(null);
             user.setLastSeen(Instant.now());
             userRepository.save(user);
         });

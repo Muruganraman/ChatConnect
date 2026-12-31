@@ -2,6 +2,7 @@ package com.chatconnect.app.ui.navigation
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +57,7 @@ import com.chatconnect.app.ui.screens.search.SearchUsersScreen
 import com.chatconnect.app.ui.screens.settings.SettingsScreen
 import com.chatconnect.app.ui.screens.splash.SplashScreen
 import com.chatconnect.app.ui.screens.starred.StarredMessagesScreen
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.launch
 
 private data class PendingCallRequest(
@@ -67,13 +70,50 @@ private data class PendingCallRequest(
 @Composable
 fun ChatConnectNavHost(
     app: ChatConnectApp,
-    session: SessionState
+    session: SessionState,
+    pendingNotificationConversationId: Long? = null,
+    onConsumeNotificationConversation: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingCall by remember { mutableStateOf<PendingCallRequest?>(null) }
     var isPinUnlocked by remember(session.appLockPin) { mutableStateOf(session.appLockPin == null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    // Request Android 13+ notification permission & sync FCM token once signed in
+    LaunchedEffect(session.isAuthenticated, session.userId) {
+        if (session.isAuthenticated) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            runCatching {
+                FirebaseMessaging.getInstance().token.addOnSuccessListener { fcmToken ->
+                    if (!fcmToken.isNullOrBlank()) {
+                        scope.launch { app.authRepository.registerFcmToken(fcmToken) }
+                    }
+                }
+            }
+        }
+    }
+
+    // Open exact private chat when user taps a push notification
+    LaunchedEffect(pendingNotificationConversationId, session.isAuthenticated) {
+        if (session.isAuthenticated && pendingNotificationConversationId != null && pendingNotificationConversationId > 0L) {
+            navController.navigate(Routes.chat(pendingNotificationConversationId)) {
+                launchSingleTop = true
+            }
+            onConsumeNotificationConversation()
+        }
+    }
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()

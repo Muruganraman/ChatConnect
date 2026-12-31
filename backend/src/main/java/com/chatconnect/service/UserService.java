@@ -79,6 +79,13 @@ public class UserService {
         userRepository.delete(user);
     }
 
+    @Transactional
+    public void updateFcmToken(Long currentUserId, String token) {
+        User user = getUserEntity(currentUserId);
+        user.setFcmToken(token == null || token.isBlank() ? null : token.trim());
+        userRepository.save(user);
+    }
+
     @Transactional(readOnly = true)
     public List<UserResponse> searchUsers(String query, Long currentUserId) {
         String trimmed = query == null ? "" : query.trim();

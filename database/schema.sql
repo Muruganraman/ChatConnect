@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
     last_seen       TIMESTAMP(3)    NULL DEFAULT NULL,
     avatar_url      VARCHAR(1024)   NULL DEFAULT NULL,
     bio             VARCHAR(200)    NULL DEFAULT NULL,
+    fcm_token       VARCHAR(512)    NULL DEFAULT NULL,
     CONSTRAINT pk_users PRIMARY KEY (id),
     CONSTRAINT uk_users_username UNIQUE (username),
     CONSTRAINT uk_users_email UNIQUE (email),

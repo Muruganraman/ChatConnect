@@ -53,6 +53,9 @@ public class User {
     @Column(name = "bio", length = 200)
     private String bio;
 
+    @Column(name = "fcm_token", length = 512)
+    private String fcmToken;
+
     public User() {
     }
 
@@ -152,5 +155,13 @@ public class User {
 
     public void setBio(String bio) {
         this.bio = bio;
+    }
+
+    public String getFcmToken() {
+        return fcmToken;
+    }
+
+    public void setFcmToken(String fcmToken) {
+        this.fcmToken = fcmToken;
     }
 }

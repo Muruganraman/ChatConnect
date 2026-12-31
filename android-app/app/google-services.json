@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "927930195111",
+    "project_id": "chellam10",
+    "storage_bucket": "chellam10.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:927930195111:android:cc6c0f181be55ac77c4f82",
+        "android_client_info": {
+          "package_name": "com.chatconnect.app.debug"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA4bWM-lerML2uAdEmcFweWUYNqfZaM6kc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

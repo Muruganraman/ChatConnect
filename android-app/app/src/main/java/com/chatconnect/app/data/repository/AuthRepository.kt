@@ -4,6 +4,7 @@ import com.chatconnect.app.data.local.SessionManager
 import com.chatconnect.app.data.model.ApiEnvelope
 import com.chatconnect.app.data.model.AuthResponse
 import com.chatconnect.app.data.model.ChangePasswordRequest
+import com.chatconnect.app.data.model.FcmTokenRequest
 import com.chatconnect.app.data.model.ForgotPasswordRequest
 import com.chatconnect.app.data.model.LoginRequest
 import com.chatconnect.app.data.model.MobileOtpRequest
@@ -231,5 +232,9 @@ class AuthRepository(
         } catch (ex: Exception) {
             ResultState.Error(errorParser.parseThrowable(ex))
         }
+    }
+
+    suspend fun registerFcmToken(token: String) {
+        runCatching { networkModule.apiService().registerFcmToken(FcmTokenRequest(token)) }
     }
 }

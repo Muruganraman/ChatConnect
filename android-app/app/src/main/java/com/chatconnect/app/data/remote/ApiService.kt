@@ -7,6 +7,7 @@ import com.chatconnect.app.data.model.ConversationDto
 import com.chatconnect.app.data.model.CreateConversationRequest
 import com.chatconnect.app.data.model.CreateStatusRequest
 import com.chatconnect.app.data.model.EditMessageRequest
+import com.chatconnect.app.data.model.FcmTokenRequest
 import com.chatconnect.app.data.model.ForgotPasswordRequest
 import com.chatconnect.app.data.model.LoginRequest
 import com.chatconnect.app.data.model.MediaUploadDto
@@ -69,6 +70,9 @@ interface ApiService {
 
     @DELETE("api/users/me")
     suspend fun deleteAccount(): Response<ApiEnvelope<Unit>>
+
+    @POST("api/users/me/fcm-token")
+    suspend fun registerFcmToken(@Body request: FcmTokenRequest): Response<ApiEnvelope<Unit>>
 
     @GET("api/users/search")
     suspend fun searchUsers(@Query("query") query: String): Response<ApiEnvelope<List<UserDto>>>

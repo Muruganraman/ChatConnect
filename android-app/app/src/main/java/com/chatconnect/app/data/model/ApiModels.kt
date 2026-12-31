@@ -275,3 +275,7 @@ data class UpdateProfileRequest(
     val avatarUrl: String? = null,
     val bio: String? = null
 )
+
+data class FcmTokenRequest(
+    val fcmToken: String
+)

@@ -48,6 +48,7 @@ public class MessageService {
     private final BlockedUserRepository blockedUserRepository;
     private final ConversationService conversationService;
     private final WebSocketEventPublisher eventPublisher;
+    private final FcmService fcmService;
     private final ObjectMapper objectMapper;
 
     public MessageService(MessageRepository messageRepository,
@@ -57,6 +58,7 @@ public class MessageService {
                           BlockedUserRepository blockedUserRepository,
                           ConversationService conversationService,
                           WebSocketEventPublisher eventPublisher,
+                          FcmService fcmService,
                           ObjectMapper objectMapper) {
         this.messageRepository = messageRepository;
         this.messageDeletionRepository = messageDeletionRepository;
@@ -65,6 +67,7 @@ public class MessageService {
         this.blockedUserRepository = blockedUserRepository;
         this.conversationService = conversationService;
         this.eventPublisher = eventPublisher;
+        this.fcmService = fcmService;
         this.objectMapper = objectMapper;
     }
 
@@ -203,6 +206,17 @@ public class MessageService {
 
         // Acknowledge sender (supports optimistic UI reconciliation across devices)
         eventPublisher.sendToUser(senderId, WsOutboundEvent.ack(finalResponse, clientMessageId));
+
+        // Send FCM push notification in background so closed/locked devices always alert immediately.
+        User peerUser = participants.stream()
+                .map(com.chatconnect.entity.ConversationParticipant::getUser)
+                .filter(u -> u.getId().equals(peerId))
+                .findFirst()
+                .orElse(null);
+        if (peerUser != null && peerUser.getFcmToken() != null && !peerUser.getFcmToken().isBlank()) {
+            String notifPreview = message.isViewOnce() ? "View once photo" : finalResponse.content();
+            fcmService.sendMessageNotificationAsync(peerUser.getFcmToken(), sender.getUsername(), notifPreview, conversationId);
+        }
         return finalResponse;
     }
 

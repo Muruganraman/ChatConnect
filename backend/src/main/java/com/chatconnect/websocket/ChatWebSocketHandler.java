@@ -7,7 +7,9 @@ import com.chatconnect.dto.ws.WsInboundMessage;
 import com.chatconnect.dto.ws.WsOutboundEvent;
 import com.chatconnect.exception.ApiException;
 import com.chatconnect.repository.BlockedUserRepository;
+import com.chatconnect.repository.UserRepository;
 import com.chatconnect.service.ConversationService;
+import com.chatconnect.service.FcmService;
 import com.chatconnect.service.MessageService;
 import com.chatconnect.service.PresenceService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,6 +36,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final MessageService messageService;
     private final ConversationService conversationService;
     private final BlockedUserRepository blockedUserRepository;
+    private final UserRepository userRepository;
+    private final FcmService fcmService;
     private final ObjectMapper objectMapper;
     // Immutable 1-to-1 peer cache (key: "conversationId:userId" -> peerId) avoids repeated DB hits on TYPING frames.
     private final ConcurrentHashMap<String, Long> peerCache = new ConcurrentHashMap<>();
@@ -45,6 +49,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                                 MessageService messageService,
                                 ConversationService conversationService,
                                 BlockedUserRepository blockedUserRepository,
+                                UserRepository userRepository,
+                                FcmService fcmService,
                                 ObjectMapper objectMapper) {
         this.sessionRegistry = sessionRegistry;
         this.eventPublisher = eventPublisher;
@@ -52,6 +58,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         this.messageService = messageService;
         this.conversationService = conversationService;
         this.blockedUserRepository = blockedUserRepository;
+        this.userRepository = userRepository;
+        this.fcmService = fcmService;
         this.objectMapper = objectMapper;
     }
 
@@ -273,6 +281,19 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 inbound.sdpMLineIndex()
         );
         boolean delivered = eventPublisher.sendToUser(peerId, WsOutboundEvent.of(eventType, payload));
+        if (checkBlock) {
+            userRepository.findById(peerId).ifPresent(peer -> {
+                if (peer.getFcmToken() != null && !peer.getFcmToken().isBlank()) {
+                    fcmService.sendIncomingCallNotificationAsync(
+                            peer.getFcmToken(),
+                            inbound.callerName(),
+                            inbound.callType(),
+                            inbound.conversationId(),
+                            inbound.callId()
+                    );
+                }
+            });
+        }
         if (checkBlock && !delivered) {
             eventPublisher.sendToUser(
                     userId,

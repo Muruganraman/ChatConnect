@@ -1,6 +1,7 @@
 package com.chatconnect.controller;
 
 import com.chatconnect.dto.ApiResponse;
+import com.chatconnect.dto.user.FcmTokenRequest;
 import com.chatconnect.dto.user.MobileOtpRequest;
 import com.chatconnect.dto.user.MobileVerifyRequest;
 import com.chatconnect.dto.user.UpdateProfileRequest;
@@ -63,6 +64,13 @@ public class UserController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         userService.deleteAccount(currentUserId);
         return ResponseEntity.ok(ApiResponse.okMessage("Account permanently deleted."));
+    }
+
+    @PostMapping("/me/fcm-token")
+    public ResponseEntity<ApiResponse<Void>> registerFcmToken(@Valid @RequestBody FcmTokenRequest request) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        userService.updateFcmToken(currentUserId, request.fcmToken());
+        return ResponseEntity.ok(ApiResponse.okMessage("Notification token updated."));
     }
 
     @GetMapping("/search")

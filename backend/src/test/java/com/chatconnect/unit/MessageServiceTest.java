@@ -11,6 +11,7 @@ import com.chatconnect.repository.MessageRepository;
 import com.chatconnect.repository.StarredMessageRepository;
 import com.chatconnect.repository.UserRepository;
 import com.chatconnect.service.ConversationService;
+import com.chatconnect.service.FcmService;
 import com.chatconnect.service.MessageService;
 import com.chatconnect.websocket.WebSocketEventPublisher;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,6 +37,7 @@ class MessageServiceTest {
     @Mock private BlockedUserRepository blockedUserRepository;
     @Mock private ConversationService conversationService;
     @Mock private WebSocketEventPublisher eventPublisher;
+    @Mock private FcmService fcmService;
 
     private MessageService messageService;
 
@@ -43,7 +45,7 @@ class MessageServiceTest {
     void setUp() {
         messageService = new MessageService(
                 messageRepository, messageDeletionRepository, starredMessageRepository,
-                userRepository, blockedUserRepository, conversationService, eventPublisher, new ObjectMapper()
+                userRepository, blockedUserRepository, conversationService, eventPublisher, fcmService, new ObjectMapper()
         );
     }
 
